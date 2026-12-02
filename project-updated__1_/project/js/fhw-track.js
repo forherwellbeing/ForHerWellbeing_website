@@ -27,7 +27,7 @@
     if (/programs(\.html)?$/.test(location.pathname)) fhwTrack('ViewContent', { content_type: 'product', content_ids: ['programs'] });
   }
 
-  var GA = { Lead: 'generate_lead', InitiateCheckout: 'begin_checkout', Purchase: 'purchase', ViewContent: 'view_item' };
+  var GA = { Contact: 'contact', Lead: 'generate_lead', InitiateCheckout: 'begin_checkout', Purchase: 'purchase', ViewContent: 'view_item' };
   window.fhwTrack = function (name, params, opts) {
     params = params || {}; opts = opts || {};
     var id = opts.eventID || (window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
@@ -41,7 +41,7 @@
   document.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('a[href]'); if (!a) return;
     var h = a.getAttribute('href') || '';
-    if (/wa\.me\//.test(h)) fhwTrack('Lead', { content_name: 'whatsapp_click' });
+    if (/wa\.me\//.test(h)) fhwTrack('Contact', { content_name: 'whatsapp_click' });
     else if (/(^|\/)contact(\.html)?([?#].*)?$/.test(h)) fhwTrack('InitiateCheckout', { value: 1000, currency: 'INR', content_ids: ['discovery-call'] });
   }, true);
 
