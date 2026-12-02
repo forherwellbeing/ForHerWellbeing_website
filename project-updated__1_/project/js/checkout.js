@@ -214,6 +214,7 @@
       var plan = (d.plans || []).filter(function (p) { return p.id === planId; })[0];
       if (!plan) { showError('That plan is not available right now.', true); return; }
       current = plan;
+      if (window.fhwTrack) fhwTrack('InitiateCheckout', { value: plan.amount, currency: 'INR', content_ids: [plan.id] });
       form.querySelector('#coTitle').textContent = plan.name;
       form.querySelector('.co-summary').textContent = plan.summary || '';
       form.querySelector('.co-price').textContent = inr(plan.amount);
@@ -243,6 +244,7 @@
       document.getElementById('coDone').hidden = false;
       document.getElementById('coDoneMsg').textContent = 'Thank you! We have received ' + inr(d.amount / 100) + ' for ' + d.planName + '.';
       document.getElementById('coPid').textContent = 'Payment ID: ' + d.paymentId;
+      if (window.fhwTrack) fhwTrack('Purchase', { value: d.amount / 100, currency: 'INR', content_ids: [current && current.id] }, { eventID: d.paymentId, ga: { transaction_id: d.paymentId } });
       form.reset();
       resetVerify();
     }).catch(function () {
