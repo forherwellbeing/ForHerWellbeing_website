@@ -308,7 +308,7 @@ app.post('/api/contact', async (req, res) => {
       return res.status(429).json({ ok: false, error: 'Too many submissions. Please try again in a minute.' });
     }
 
-    const { name, email, phone, interest, message, website, verificationToken } = req.body;
+    const { name, email, phone, interest, message, website, verificationToken, consent } = req.body;
 
     // Honeypot field: real users never fill this in; bots often do.
     if (website) {
@@ -317,6 +317,11 @@ app.post('/api/contact', async (req, res) => {
 
     if (!name || !email || !phone) {
       return res.status(400).json({ ok: false, error: 'Name, email and phone are required.' });
+    }
+
+    // Consent to be contacted (DPDP notice + consent). The form's checkbox sends "on".
+    if (!consent) {
+      return res.status(400).json({ ok: false, error: 'Please tick the consent box so we can reply to you.' });
     }
 
     if (!EMAIL_PATTERN.test(String(email))) {
@@ -339,6 +344,7 @@ app.post('/api/contact', async (req, res) => {
       interest: interest ? String(interest).trim() : 'Not sure yet',
       message: message ? String(message).trim() : '',
       emailVerified: true,
+      consentAt: new Date().toISOString(),
       submittedAt: new Date().toISOString(),
     };
 
