@@ -64,6 +64,7 @@
             '<div class="co-vrow"><input id="coCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456"><button type="button" class="co-vbtn" id="coCheckCode">Confirm</button></div></div>' +
           '<p class="co-vstatus" id="coVStatus" aria-live="polite"></p></div>' +
         '<div class="co-field"><label for="coPhone">Phone / WhatsApp number</label><input id="coPhone" name="phone" type="tel" autocomplete="tel" required></div>' +
+        '<label class="co-consent" style="display:flex;gap:10px;align-items:flex-start;font-size:0.82rem;line-height:1.5;margin:4px 0 12px;"><input type="checkbox" name="consent" required style="margin-top:3px;width:18px;height:18px;flex:none;"> <span>I agree to the <a href="privacy-policy.html" target="_blank">Privacy Policy</a> and understand this is nutrition and lifestyle coaching, not medical diagnosis or treatment.</span></label>' +
         '<button type="submit" class="btn btn-primary co-pay"></button>' +
         '<p class="co-fine">Secure payment by Razorpay: UPI, cards, netbanking and wallets.</p>' +
         '<div class="co-error" id="coError" role="alert"></div>' +
