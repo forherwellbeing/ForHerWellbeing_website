@@ -377,6 +377,50 @@ app.post('/api/contact', async (req, res) => {
 
 // View saved inquiries (simple JSON list)
 // Locked: needs the ADMIN_KEY env var, sent as an "x-admin-key" header. If ADMIN_KEY isn't set, it's disabled.
+// --- Free guide download (lead magnet) -------------------------------------
+// Lighter than /api/contact: no email code, but honeypot + rate limit + consent.
+const LEADS_FILE = path.join(DATA_DIR, 'leads.json');
+if (!fs.existsSync(LEADS_FILE)) fs.writeFileSync(LEADS_FILE, '[]', 'utf-8');
+const GUIDES = { 'pcos-starter-guide': { name: 'PCOS Starter Guide', path: '/guides/pcos-starter-guide/' } };
+
+app.post('/api/lead', async (req, res) => {
+  try {
+    if (isRateLimited(req.ip)) return res.status(429).json({ ok: false, error: 'Too many requests. Please try again in a minute.' });
+    const { name, email, phone, guide, consent, website } = req.body || {};
+    if (website) return res.json({ ok: true, url: GUIDES['pcos-starter-guide'].path }); // honeypot
+    const g = GUIDES[guide] || GUIDES['pcos-starter-guide'];
+    if (!name || !email) return res.status(400).json({ ok: false, error: 'Please add your name and email.' });
+    if (!EMAIL_PATTERN.test(String(email))) return res.status(400).json({ ok: false, error: 'Please check your email address.' });
+    if (!consent) return res.status(400).json({ ok: false, error: 'Please tick the consent box to get the guide.' });
+    const lead = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+      name: String(name).trim().slice(0, 120),
+      email: String(email).trim().slice(0, 200),
+      phone: phone ? String(phone).trim().slice(0, 40) : '',
+      guide: g.name,
+      consentAt: new Date().toISOString(),
+      submittedAt: new Date().toISOString(),
+    };
+    const all = JSON.parse(fs.readFileSync(LEADS_FILE, 'utf-8'));
+    all.push(lead);
+    fs.writeFileSync(LEADS_FILE, JSON.stringify(all, null, 2), 'utf-8');
+    const site = (req.headers['x-forwarded-proto'] || 'https') + '://' + req.get('host');
+    const link = site + g.path;
+    Promise.all([
+      process.env.NOTIFY_EMAIL ? sendEmail({ to: process.env.NOTIFY_EMAIL, subject: `Guide download: ${lead.name}`, replyTo: lead.email,
+        text: `Name: ${lead.name}\nEmail: ${lead.email}\nWhatsApp: ${lead.phone || '-'}\nGuide: ${lead.guide}\nTime: ${lead.submittedAt}` }) : null,
+      sendEmail({ to: lead.email, subject: `Your ${g.name} from ForHerWellbeing`,
+        text: `Hi ${lead.name},\n\nThank you for your interest. Here is your guide:\n${link}\n(PDF: ${link}pcos-starter-guide.pdf)\n\nIf you would like help applying it, message us on WhatsApp at +91 8008383699 or book a 45-minute call: ${site}/contact.html\n\nForHerWellbeing\nNutrition and lifestyle coaching. Not a substitute for medical diagnosis or treatment.` }),
+    ]).catch((e) => console.warn('[lead] email failed:', e.message));
+    zoho.syncInquiry({ name: lead.name, email: lead.email, phone: lead.phone, interest: 'Free guide: ' + lead.guide, message: '', submittedAt: lead.submittedAt })
+      .catch((e) => console.warn('[zoho] Lead sync failed:', e.message));
+    return res.json({ ok: true, url: g.path });
+  } catch (err) {
+    console.error('[lead] Unexpected error:', err);
+    return res.status(500).json({ ok: false, error: 'Something went wrong. Please try again.' });
+  }
+});
+
 app.get('/api/inquiries', (req, res) => {
   const adminKey = process.env.ADMIN_KEY;
   const supplied = req.get('x-admin-key');
