@@ -4,11 +4,8 @@
    PICTURE: Dr Raga Deepthi's real photo, our own science animations, never stock.
    COLOUR and TYPE: plum #3B1530 dominant, cream paper, berry accent; Playfair + Inter, Noto Telugu for /te/.
    LAYOUT: mobile first at 390 px; bands full width, content 1180 px. */
-@font-face{font-family:Playfair;src:url(../fonts/PlayfairDisplay-400.woff2) format("woff2");font-weight:400;font-display:swap}
-@font-face{font-family:Playfair;src:url(../fonts/PlayfairDisplay-500.woff2) format("woff2");font-weight:500 700;font-display:swap}
-@font-face{font-family:Inter;src:url(../fonts/Inter-400.woff2) format("woff2");font-weight:400;font-display:swap}
-@font-face{font-family:Inter;src:url(../fonts/Inter-500.woff2) format("woff2");font-weight:500;font-display:swap}
-@font-face{font-family:Inter;src:url(../fonts/Inter-600.woff2) format("woff2");font-weight:600 700;font-display:swap}
+@font-face{font-family:Playfair;src:url(../fonts/PlayfairDisplay-500.woff2) format("woff2");font-weight:400 900;font-display:swap}
+@font-face{font-family:Inter;src:url(../fonts/Inter-400.woff2) format("woff2");font-weight:100 900;font-display:swap}
 :root{--plum:#3B1530;--plum-ink:#26101F;--plum-mid:#6C3159;--plum-soft:#EADFE3;--paper:#FCF7F1;--cream:#F6EDE2;--ink:#2A2621;--ink-soft:#5F5950;--line:#E4D6C6;--berry:#A8174F;--ochre:#D9822B;--wa:#1F7A4D;
   --serif:Playfair,Georgia,serif;--sans:Inter,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
 .lang-te{--serif:"Noto Sans Telugu",Playfair,Georgia,serif;--sans:"Noto Sans Telugu",Inter,-apple-system,sans-serif}
@@ -402,3 +399,21 @@ details.fold[open]>summary::after{content:"−"}details.fold[open]>summary{margi
 .lang-te .tvid q{font-family:inherit}
 @media (max-width:900px){.tvgrid{grid-template-columns:1fr 1fr}}
 @media (max-width:600px){.tvgrid{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:14px;padding-bottom:8px}.tvid{flex:0 0 78%;scroll-snap-align:start}}
+
+/* mobile length pass (11 Dec) */
+.cmorebtn{display:none}
+@media (max-width:760px){
+ .ctable:not(.open) .cmore{display:none}
+ .cmorebtn{display:block;margin:14px auto 0;background:#fff;border:1.5px solid var(--plum-mid,#6C3159);color:var(--plum,#3B1530);font:600 15px Inter,sans-serif;padding:12px 22px;border-radius:999px;cursor:pointer}
+}
+@media (max-width:600px){
+ .cards.c2,.cards.c3{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:14px;padding-bottom:10px;margin-left:-4px;padding-left:4px}
+ .cards.c2>*,.cards.c3>*{flex:0 0 82%;scroll-snap-align:start}
+ .ladder{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:14px;padding-bottom:10px;align-items:stretch}
+ .ladder>*{flex:0 0 86%;scroll-snap-align:center}
+ .cards.c2,.cards.c3,.ladder,.qgrid,.tvgrid{scrollbar-width:thin}
+}
+@media (max-width:960px){.sstep{margin:0 0 24vh}}
+@media (max-width:600px){.tvid{flex:0 0 64%}.tvid figcaption{padding:12px 14px 14px}.tvid q{font-size:14px}}
+@media (max-width:760px){.crow{grid-template-columns:.8fr 1.2fr}}
+@media (max-width:600px){.ladder .price{white-space:normal;font-size:36px}.ladder .tier{min-width:0}}

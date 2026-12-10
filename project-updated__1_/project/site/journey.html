@@ -254,6 +254,24 @@ footer img{width:56px;margin:0 auto 12px}
 .lang-te .tvid q{font-family:inherit}
 @media (max-width:900px){.tvgrid{grid-template-columns:1fr 1fr}}
 @media (max-width:600px){.tvgrid{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:14px;padding-bottom:8px}.tvid{flex:0 0 78%;scroll-snap-align:start}}
+
+/* mobile length pass (11 Dec) */
+.cmorebtn{display:none}
+@media (max-width:760px){
+ .ctable:not(.open) .cmore{display:none}
+ .cmorebtn{display:block;margin:14px auto 0;background:#fff;border:1.5px solid var(--plum-mid,#6C3159);color:var(--plum,#3B1530);font:600 15px Inter,sans-serif;padding:12px 22px;border-radius:999px;cursor:pointer}
+}
+@media (max-width:600px){
+ .cards.c2,.cards.c3{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:14px;padding-bottom:10px;margin-left:-4px;padding-left:4px}
+ .cards.c2>*,.cards.c3>*{flex:0 0 82%;scroll-snap-align:start}
+ .ladder{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:14px;padding-bottom:10px;align-items:stretch}
+ .ladder>*{flex:0 0 86%;scroll-snap-align:center}
+ .cards.c2,.cards.c3,.ladder,.qgrid,.tvgrid{scrollbar-width:thin}
+}
+@media (max-width:960px){.sstep{margin:0 0 24vh}}
+@media (max-width:600px){.tvid{flex:0 0 64%}.tvid figcaption{padding:12px 14px 14px}.tvid q{font-size:14px}}
+@media (max-width:760px){.crow{grid-template-columns:.8fr 1.2fr}}
+@media (max-width:600px){.ladder .price{white-space:normal;font-size:36px}.ladder .tier{min-width:0}}
 </style></head>
 <body>
 <div class="rail" id="rail"></div>
