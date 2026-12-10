@@ -3,6 +3,9 @@
    what is charged, so nothing here can change the amount. */
 (function () {
   var WHATSAPP = 'https://wa.me/918008383699';
+  var TE = location.pathname.indexOf('/te/') === 0 || document.documentElement.lang === 'te';
+  var TE_TXT = {"Secure checkout": "సెక్యూర్ చెక్‌అవుట్", "Full name": "పూర్తి పేరు", "Email address": "ఈమెయిల్ అడ్రస్", "Verify email": "ఈమెయిల్ వెరిఫై చేయండి", "Enter the 6-digit code we emailed you": "మేము ఈమెయిల్ చేసిన ఆరు అంకెల కోడ్ ఎంటర్ చేయండి", "Confirm": "కన్ఫర్మ్", "Phone / WhatsApp number": "ఫోన్ / వాట్సాప్ నంబర్", "Secure payment by Razorpay: UPI, cards, netbanking and wallets.": "రేజర్‌పే ద్వారా సేఫ్ పేమెంట్: యూపీఐ, కార్డ్స్, నెట్‌బ్యాంకింగ్, వాలెట్స్.", "Payment received": "పేమెంట్ అందింది", "Message us on WhatsApp": "వాట్సాప్‌లో మెసేజ్ చేయండి", "Resend code": "కోడ్ మళ్లీ పంపండి", "Please enter a valid email address first.": "ముందు సరైన ఈమెయిల్ అడ్రస్ ఎంటర్ చేయండి.", "Sending code...": "కోడ్ పంపుతున్నాం...", "Could not send the code. Please try again.": "కోడ్ పంపలేకపోయాం. మళ్లీ ట్రై చేయండి.", "Could not reach the server. Please check your connection and try again.": "సర్వర్ కనెక్ట్ అవ్వలేదు. మీ ఇంటర్నెట్ చెక్ చేసి మళ్లీ ట్రై చేయండి.", "Please enter the 6-digit code.": "ఆరు అంకెల కోడ్ ఎంటర్ చేయండి.", "Email verified. You can now pay.": "ఈమెయిల్ వెరిఫై అయింది. ఇప్పుడు పే చేయొచ్చు.", "Could not verify the code.": "కోడ్ వెరిఫై అవ్వలేదు.", "Could not reach the server. Please try again.": "సర్వర్ కనెక్ట్ అవ్వలేదు. మళ్లీ ట్రై చేయండి.", "Loading...": "లోడ్ అవుతోంది...", "That plan is not available right now.": "ఈ ప్లాన్ ఇప్పుడు అందుబాటులో లేదు.", "Online payment is not switched on yet.": "ఆన్‌లైన్ పేమెంట్ ఇంకా ఆన్ అవ్వలేదు.", "Could not load plan details. Please try again.": "ప్లాన్ డీటెయిల్స్ లోడ్ అవ్వలేదు. మళ్లీ ట్రై చేయండి.", "Confirming payment...": "పేమెంట్ కన్ఫర్మ్ చేస్తున్నాం...", "Please verify your email address before paying.": "పే చేసే ముందు ఈమెయిల్ వెరిఫై చేయండి.", "Starting payment...": "పేమెంట్ స్టార్ట్ చేస్తున్నాం...", "Could not start the payment.": "పేమెంట్ స్టార్ట్ అవ్వలేదు.", "The payment failed. You have not been charged; please try again.": "పేమెంట్ ఫెయిల్ అయింది. మీ డబ్బులు కట్ అవ్వలేదు, మళ్లీ ట్రై చేయండి.", "Something went wrong. Please try again.": "ఏదో సమస్య వచ్చింది. మళ్లీ ట్రై చేయండి.", "Pay": "పే చేయండి"};
+  function t(s) { return (TE && TE_TXT[s]) || s; }
   var plansCache = null;
   var busy = false;
   var current = null;
@@ -52,30 +55,30 @@
     '<div class="co-modal" role="dialog" aria-modal="true" aria-labelledby="coTitle">' +
       '<button type="button" class="co-close" aria-label="Close">&times;</button>' +
       '<form id="coForm" novalidate>' +
-        '<p class="co-kicker">Secure checkout</p>' +
+        '<p class="co-kicker">' + t('Secure checkout') + '</p>' +
         '<h2 id="coTitle"></h2>' +
         '<p class="co-summary"></p>' +
         '<div class="co-price"></div>' +
         '<p class="co-note"></p>' +
-        '<div class="co-field"><label for="coName">Full name</label><input id="coName" name="name" autocomplete="name" required></div>' +
-        '<div class="co-field"><label for="coEmail">Email address</label>' +
-          '<div class="co-vrow"><input id="coEmail" name="email" type="email" autocomplete="email" required><button type="button" class="co-vbtn" id="coSendCode">Verify email</button></div>' +
-          '<div class="co-vbox" id="coVBox" hidden><label for="coCode">Enter the 6-digit code we emailed you</label>' +
-            '<div class="co-vrow"><input id="coCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456"><button type="button" class="co-vbtn" id="coCheckCode">Confirm</button></div></div>' +
+        '<div class="co-field"><label for="coName">' + t('Full name') + '</label><input id="coName" name="name" autocomplete="name" required></div>' +
+        '<div class="co-field"><label for="coEmail">' + t('Email address') + '</label>' +
+          '<div class="co-vrow"><input id="coEmail" name="email" type="email" autocomplete="email" required><button type="button" class="co-vbtn" id="coSendCode">' + t('Verify email') + '</button></div>' +
+          '<div class="co-vbox" id="coVBox" hidden><label for="coCode">' + t('Enter the 6-digit code we emailed you') + '</label>' +
+            '<div class="co-vrow"><input id="coCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456"><button type="button" class="co-vbtn" id="coCheckCode">' + t('Confirm') + '</button></div></div>' +
           '<p class="co-vstatus" id="coVStatus" aria-live="polite"></p></div>' +
-        '<div class="co-field"><label for="coPhone">Phone / WhatsApp number</label><input id="coPhone" name="phone" type="tel" autocomplete="tel" required></div>' +
-        '<label class="co-consent" style="display:flex;gap:10px;align-items:flex-start;font-size:0.82rem;line-height:1.5;margin:4px 0 12px;"><input type="checkbox" name="consent" required style="margin-top:3px;width:18px;height:18px;flex:none;"> <span>I agree to the <a href="privacy-policy.html" target="_blank">Privacy Policy</a> and understand this is nutrition and lifestyle coaching, not medical diagnosis or treatment.</span></label>' +
+        '<div class="co-field"><label for="coPhone">' + t('Phone / WhatsApp number') + '</label><input id="coPhone" name="phone" type="tel" autocomplete="tel" required></div>' +
+        '<label class="co-consent" style="display:flex;gap:10px;align-items:flex-start;font-size:0.82rem;line-height:1.5;margin:4px 0 12px;"><input type="checkbox" name="consent" required style="margin-top:3px;width:18px;height:18px;flex:none;"> <span>' + (TE ? '<a href="/privacy-policy.html" target="_blank">ప్రైవసీ పాలసీ</a>కి ఒప్పుకుంటున్నాను. ఇది న్యూట్రిషన్, లైఫ్‌స్టైల్ కోచింగ్ అని, మెడికల్ డయాగ్నసిస్ లేదా ట్రీట్‌మెంట్ కాదని అర్థం చేసుకున్నాను.' : 'I agree to the <a href="/privacy-policy.html" target="_blank">Privacy Policy</a> and understand this is nutrition and lifestyle coaching, not medical diagnosis or treatment.') + '</span></label>' +
         '<button type="submit" class="btn btn-primary co-pay"></button>' +
-        '<p class="co-fine">Secure payment by Razorpay: UPI, cards, netbanking and wallets.</p>' +
+        '<p class="co-fine">' + t('Secure payment by Razorpay: UPI, cards, netbanking and wallets.') + '</p>' +
         '<div class="co-error" id="coError" role="alert"></div>' +
       '</form>' +
       '<div class="co-done" id="coDone" hidden>' +
         '<div class="co-tick"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><path d="M4 12l5 5L20 6"/></svg></div>' +
-        '<h2>Payment received</h2>' +
+        '<h2>' + t('Payment received') + '</h2>' +
         '<p id="coDoneMsg"></p>' +
-        '<p>Dr. Raga&rsquo;s team will contact you within 24 hours. A receipt is on its way to your email.</p>' +
+        '<p>' + (TE ? 'ఇరవై నాలుగు గంటల్లో డాక్టర్ రాగ దీప్తి టీమ్ మిమ్మల్ని కాంటాక్ట్ చేస్తుంది. రిసీట్ మీ ఈమెయిల్‌కి వస్తోంది.' : 'Dr. Raga&rsquo;s team will contact you within 24 hours. A receipt is on its way to your email.') + '</p>' +
         '<p class="co-pid" id="coPid"></p>' +
-        '<a class="btn btn-primary" style="margin-top:8px;" href="' + WHATSAPP + '" target="_blank" rel="noopener">Message us on WhatsApp</a>' +
+        '<a class="btn btn-primary" style="margin-top:8px;" href="' + WHATSAPP + '" target="_blank" rel="noopener">' + t('Message us on WhatsApp') + '</a>' +
       '</div>' +
     '</div>';
 
@@ -88,7 +91,7 @@
     if (withWhatsApp) {
       errEl.appendChild(document.createTextNode(' '));
       var a = document.createElement('a');
-      a.href = WHATSAPP; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Message us on WhatsApp';
+      a.href = WHATSAPP; a.target = '_blank'; a.rel = 'noopener'; a.textContent = t('Message us on WhatsApp');
       errEl.appendChild(a);
     }
     errEl.classList.add('show');
@@ -98,7 +101,7 @@
   function setBusy(on, label) {
     busy = on;
     payBtn.disabled = on || !verifyToken || !(current && plansCache && plansCache.enabled);
-    payBtn.textContent = on ? label : (current ? 'Pay ' + inr(current.amount) + ' securely' : 'Pay');
+    payBtn.textContent = on ? label : (current ? (TE ? inr(current.amount) + ' సేఫ్‌గా పే చేయండి' : 'Pay ' + inr(current.amount) + ' securely') : t('Pay'));
   }
 
   // ---- email verification (same one-time-code flow as the contact form) ----
@@ -120,8 +123,8 @@
     var left = seconds, btn = vEl('coSendCode');
     btn.disabled = true;
     (function tick() {
-      if (left <= 0) { btn.disabled = false; btn.textContent = 'Resend code'; return; }
-      btn.textContent = 'Resend in ' + left + 's';
+      if (left <= 0) { btn.disabled = false; btn.textContent = t('Resend code'); return; }
+      btn.textContent = (TE ? left + ' సెకన్లలో మళ్లీ పంపొచ్చు' : 'Resend in ' + left + 's');
       left -= 1;
       cooldownTimer = setTimeout(tick, 1000);
     })();
@@ -132,33 +135,33 @@
     vEl('coVBox').hidden = true;
     vEl('coCode').value = '';
     vEl('coSendCode').disabled = false;
-    vEl('coSendCode').textContent = 'Verify email';
+    vEl('coSendCode').textContent = t('Verify email');
     vStatus('');
     if (current) setBusy(false);
   }
   function sendCode() {
     var input = vEl('coEmail'), email = input.value.trim(), btn = vEl('coSendCode');
-    if (!email || !input.checkValidity()) { vStatus('Please enter a valid email address first.', 'err'); return; }
-    vStatus('Sending code...');
+    if (!email || !input.checkValidity()) { vStatus(t('Please enter a valid email address first.'), 'err'); return; }
+    vStatus(t('Sending code...'));
     btn.disabled = true;
     postJSON('/api/verify-email/send', { email: email }).then(function (r) {
       if (r.ok) {
         vEl('coVBox').hidden = false;
         vEl('coCode').focus();
-        vStatus('We sent a 6-digit code to ' + email + '. It expires in ' + r.body.expiresInMinutes + ' minutes.');
+        vStatus((TE ? email + 'కి ఆరు అంకెల కోడ్ పంపాం. ' + r.body.expiresInMinutes + ' నిమిషాల్లో ఎక్స్‌పైర్ అవుతుంది.' : 'We sent a 6-digit code to ' + email + '. It expires in ' + r.body.expiresInMinutes + ' minutes.'));
         startCooldown(r.body.resendAfterSeconds || 60);
       } else {
-        vStatus((r.body && r.body.error) || 'Could not send the code. Please try again.', 'err');
+        vStatus((r.body && r.body.error) || t('Could not send the code. Please try again.'), 'err');
         btn.disabled = false;
       }
     }).catch(function () {
-      vStatus('Could not reach the server. Please check your connection and try again.', 'err');
+      vStatus(t('Could not reach the server. Please check your connection and try again.'), 'err');
       btn.disabled = false;
     });
   }
   function checkCode() {
     var code = vEl('coCode').value.trim(), btn = vEl('coCheckCode');
-    if (!/^\d{6}$/.test(code)) { vStatus('Please enter the 6-digit code.', 'err'); return; }
+    if (!/^\d{6}$/.test(code)) { vStatus(t('Please enter the 6-digit code.'), 'err'); return; }
     btn.disabled = true;
     postJSON('/api/verify-email/check', { email: vEl('coEmail').value.trim(), code: code }).then(function (r) {
       if (r.ok) {
@@ -166,14 +169,14 @@
         vEl('coVBox').hidden = true;
         clearTimeout(cooldownTimer);
         vEl('coSendCode').disabled = true;
-        vEl('coSendCode').textContent = 'Verified \u2713';
-        vStatus('Email verified. You can now pay.', 'ok');
+        vEl('coSendCode').textContent = (TE ? 'వెరిఫై అయింది \u2713' : 'Verified \u2713');
+        vStatus(t('Email verified. You can now pay.'), 'ok');
         setBusy(false);
       } else {
-        vStatus((r.body && r.body.error) || 'Could not verify the code.', 'err');
+        vStatus((r.body && r.body.error) || t('Could not verify the code.'), 'err');
       }
     }).catch(function () {
-      vStatus('Could not reach the server. Please try again.', 'err');
+      vStatus(t('Could not reach the server. Please try again.'), 'err');
     }).then(function () { btn.disabled = false; });
   }
 
@@ -209,27 +212,33 @@
     overlay.hidden = false;
     document.body.style.overflow = 'hidden';
     current = null;
-    payBtn.disabled = true; payBtn.textContent = 'Loading...';
+    payBtn.disabled = true; payBtn.textContent = t('Loading...');
 
     loadPlans().then(function (d) {
       var plan = (d.plans || []).filter(function (p) { return p.id === planId; })[0];
-      if (!plan) { showError('That plan is not available right now.', true); return; }
+      if (!plan) { showError(t('That plan is not available right now.'), true); return; }
       current = plan;
       if (window.fhwTrack) fhwTrack('InitiateCheckout', { value: plan.amount, currency: 'INR', content_ids: [plan.id] });
-      form.querySelector('#coTitle').textContent = plan.name;
-      form.querySelector('.co-summary').textContent = plan.summary || '';
-      form.querySelector('.co-price').textContent = inr(plan.amount);
-      form.querySelector('.co-note').textContent = plan.note || '';
+      var L = (TE && plan.te) || plan;
+      form.querySelector('#coTitle').textContent = L.name || plan.name;
+      form.querySelector('.co-summary').textContent = L.summary || '';
+      var pe = form.querySelector('.co-price');
+      pe.textContent = '';
+      var deal = plan.regular && plan.regular > plan.amount;
+      if (deal) { var sEl = document.createElement('s'); sEl.textContent = inr(plan.regular); sEl.style.cssText = 'font-size:.6em;color:#8a7f88;margin-right:8px'; pe.appendChild(sEl); }
+      pe.appendChild(document.createTextNode(inr(plan.amount)));
+      if (deal) { var tag = document.createElement('span'); tag.textContent = TE ? 'ఇయర్-ఎండ్ ధర, డిసెంబర్ 31 వరకు' : 'Year-end price, until 31 Dec'; tag.style.cssText = 'display:inline-block;margin-left:10px;padding:2px 9px;border-radius:999px;background:#C98830;color:#fff;font:700 11px/1.6 Inter,sans-serif;vertical-align:middle'; pe.appendChild(tag); }
+      form.querySelector('.co-note').textContent = L.note || '';
       setBusy(false);
-      if (!d.enabled) showError('Online payment is not switched on yet.', true);
+      if (!d.enabled) showError(t('Online payment is not switched on yet.'), true);
       else form.querySelector('#coName').focus();
     }).catch(function () {
-      showError('Could not load plan details. Please try again.', true);
+      showError(t('Could not load plan details. Please try again.'), true);
     });
   }
 
   function onPaid(resp) {
-    setBusy(true, 'Confirming payment...');
+    setBusy(true, t('Confirming payment...'));
     fetch('/api/orders/verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -243,8 +252,8 @@
       busy = false;
       form.hidden = true;
       document.getElementById('coDone').hidden = false;
-      document.getElementById('coDoneMsg').textContent = 'Thank you! We have received ' + inr(d.amount / 100) + ' for ' + d.planName + '.';
-      document.getElementById('coPid').textContent = 'Payment ID: ' + d.paymentId;
+      document.getElementById('coDoneMsg').textContent = (TE ? 'థాంక్యూ! ' + d.planName + ' కోసం ' + inr(d.amount / 100) + ' అందింది.' : 'Thank you! We have received ' + inr(d.amount / 100) + ' for ' + d.planName + '.');
+      document.getElementById('coPid').textContent = (TE ? 'పేమెంట్ ఐడీ: ' : 'Payment ID: ') + d.paymentId;
       if (window.fhwTrack) fhwTrack('Purchase', { value: d.amount / 100, currency: 'INR', content_ids: [current && current.id] }, { eventID: d.paymentId, ga: { transaction_id: d.paymentId } });
       form.reset();
       resetVerify();
@@ -260,11 +269,11 @@
     if (busy || !current) return;
     clearError();
     if (!form.reportValidity()) return;
-    if (!verifyToken) { showError('Please verify your email address before paying.'); return; }
+    if (!verifyToken) { showError(t('Please verify your email address before paying.')); return; }
     var f = form.elements;
     var customer = { name: f.name.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim() };
 
-    setBusy(true, 'Starting payment...');
+    setBusy(true, t('Starting payment...'));
     fetch('/api/orders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -272,7 +281,7 @@
     }).then(function (r) { return r.json(); }).then(function (order) {
       if (!order.ok) {
         if (/verify your email/i.test(order.error || '')) resetVerify();
-        throw new Error(order.error || 'Could not start the payment.');
+        throw new Error(order.error || t('Could not start the payment.'));
       }
       return loadRazorpay().then(function () {
         var rzp = new window.Razorpay({
@@ -289,13 +298,13 @@
         });
         rzp.on('payment.failed', function (resp) {
           setBusy(false);
-          showError((resp.error && resp.error.description) || 'The payment failed. You have not been charged; please try again.');
+          showError((resp.error && resp.error.description) || t('The payment failed. You have not been charged; please try again.'));
         });
         rzp.open();
       });
     }).catch(function (err) {
       setBusy(false);
-      showError(err.message || 'Something went wrong. Please try again.');
+      showError(err.message || t('Something went wrong. Please try again.'));
     });
   }
 

@@ -43,12 +43,14 @@ function splitName(full) {
 }
 
 // Create the lead, or update it if one with the same email already exists.
-async function upsertLead(fields) {
+// Match on email first, then phone, so a visitor who used the assistant (phone only) and later
+// pays (email + phone) stays one lead in Zoho.
+async function upsertLead(fields, dupFields = ['Email', 'Phone']) {
   const token = await getAccessToken();
   const res = await fetch(`${DC.api}/crm/v6/Leads/upsert`, {
     method: 'POST',
     headers: { Authorization: `Zoho-oauthtoken ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ data: [fields], duplicate_check_fields: ['Email'] }),
+    body: JSON.stringify({ data: [fields], duplicate_check_fields: dupFields }),
   });
   const data = await res.json();
   const row = data && data.data && data.data[0];
@@ -107,4 +109,17 @@ async function syncPaidOrder(order, paymentId) {
   }
 }
 
-module.exports = { syncInquiry, syncPaidOrder, enabled };
+// Called after the site's "Ask us" assistant intake (no email, so match on phone).
+async function syncIntake(it) {
+  if (!enabled) return;
+  const leadId = await upsertLead({
+    ...splitName(it.name),
+    Phone: it.phone,
+    City: it.city || undefined,
+    Lead_Source: 'Website assistant',
+    Description: `Concern: ${it.concern}\nAge: ${it.ageBand}\nLanguage: ${it.language}\nPage: ${it.page}\nUTM: ${it.utm || '-'}\nSubmitted: ${it.submittedAt}`,
+  }, ['Phone']);
+  if (leadId) await addNote(leadId, 'Website assistant intake', `${it.concern} | ${it.language} | ${it.page}`);
+}
+
+module.exports = { syncInquiry, syncPaidOrder, syncIntake, enabled };

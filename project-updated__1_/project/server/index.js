@@ -29,7 +29,7 @@ app.use(express.urlencoded({ extended: true }));
 
 // The site is served straight from the project folder, so explicitly keep
 // server code, saved customer data and config files from being downloadable.
-const PRIVATE_PATHS = /^\/(data|server|node_modules)(\/|$)|^\/(package(-lock)?\.json|readme\.md|\.env.*|\.gitignore)$/i;
+const PRIVATE_PATHS = /^\/(data|server|node_modules|site)(\/|$)|^\/(package(-lock)?\.json|readme\.md|\.env.*|\.gitignore)$/i;
 app.use((req, res, next) => {
   let p;
   try {
@@ -42,8 +42,18 @@ app.use((req, res, next) => {
   next();
 });
 
-// Serve the static site (index.html, about.html, etc.)
-app.use(express.static(ROOT_DIR, { extensions: ['html'] }));
+// Serve the static site. The bilingual site (built by website-build/site-src/build.py) lives in /site
+// and wins; older pages in the project root (free guide, guides/, results...) still resolve after it.
+const SITE_DIR = path.join(ROOT_DIR, 'site');
+const DAY = 24 * 60 * 60;
+function cacheHeaders(res, filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === '.html' || ext === '.xml' || ext === '.txt') res.setHeader('Cache-Control', 'no-cache');
+  else if (['.woff2', '.mp4', '.jpg', '.jpeg', '.png', '.webp', '.svg'].includes(ext)) res.setHeader('Cache-Control', `public, max-age=${30 * DAY}`);
+  else res.setHeader('Cache-Control', `public, max-age=${DAY}`); // css, js: short, as file names are not hashed
+}
+if (fs.existsSync(SITE_DIR)) app.use(express.static(SITE_DIR, { extensions: ['html'], setHeaders: cacheHeaders }));
+app.use(express.static(ROOT_DIR, { extensions: ['html'], setHeaders: cacheHeaders }));
 
 // --- Mail sending via Resend (HTTPS API — avoids SMTP ports being blocked) ---
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
@@ -421,6 +431,75 @@ app.post('/api/lead', async (req, res) => {
   }
 });
 
+// --- "Ask us" assistant intake --------------------------------------------
+// Details first (the site asks before giving any guidance). Health concern is stored here and in
+// Zoho only, never sent to ad platforms. Kept 12 months (see privacy policy).
+const INTAKE_FILE = path.join(DATA_DIR, 'intake.json');
+if (!fs.existsSync(INTAKE_FILE)) fs.writeFileSync(INTAKE_FILE, '[]', 'utf-8');
+const clip = (v, n) => (v == null ? '' : String(v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n));
+
+app.post('/api/intake', (req, res) => {
+  try {
+    if (isRateLimited(req.ip)) return res.status(429).json({ ok: false, error: 'Too many requests. Please try again in a minute.' });
+    const b = req.body || {};
+    if (b.website) return res.json({ ok: true }); // honeypot
+    const phone = String(b.phone || '').replace(/\D/g, '').slice(-10);
+    const name = clip(b.name, 80);
+    if (!name || !/^[6-9]\d{9}$/.test(phone)) return res.status(400).json({ ok: false, error: 'Please add your name and a 10-digit WhatsApp number.' });
+    if (b.consent !== true) return res.status(400).json({ ok: false, error: 'Please tick the consent box.' });
+    const u = b.utm && typeof b.utm === 'object' ? b.utm : {};
+    const it = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+      name, phone: '+91' + phone,
+      ageBand: clip(b.ageBand, 40), city: clip(b.city, 60), concern: clip(b.concernText, 80), language: clip(b.language, 20),
+      page: clip(b.page, 120), utm: [u.source, u.medium, u.campaign].filter(Boolean).map((x) => clip(x, 60)).join(' / '),
+      consentAt: new Date().toISOString(), submittedAt: new Date().toISOString(),
+    };
+    const all = JSON.parse(fs.readFileSync(INTAKE_FILE, 'utf-8'));
+    all.push(it);
+    fs.writeFileSync(INTAKE_FILE, JSON.stringify(all, null, 2), 'utf-8');
+    if (process.env.NOTIFY_EMAIL) {
+      sendEmail({ to: process.env.NOTIFY_EMAIL, subject: `Website assistant: ${it.name} (${it.concern})`,
+        text: `Name: ${it.name}\nWhatsApp: ${it.phone}\nAge: ${it.ageBand}\nCity: ${it.city || '-'}\nConcern: ${it.concern}\nLanguage: ${it.language}\nPage: ${it.page}\nUTM: ${it.utm || '-'}\nTime: ${it.submittedAt}\n\nReply on WhatsApp: https://wa.me/91${phone}` })
+        .catch((e) => console.warn('[intake] email failed:', e.message));
+    }
+    zoho.syncIntake(it).catch((e) => console.warn('[zoho] Intake sync failed:', e.message));
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('[intake] Unexpected error:', err);
+    return res.status(500).json({ ok: false, error: 'Something went wrong. Please try again.' });
+  }
+});
+
+// --- CRM -> website: schedule pushed from Zoho ------------------------------
+// Zoho CRM workflow (or Deepthi's team by hand) POSTs the next masterclass / batch dates here;
+// the site shows them on the masterclass and programme pages. Protected by CRM_WEBHOOK_SECRET.
+const SCHEDULE_FILE = path.join(DATA_DIR, 'schedule.json');
+const SCHEDULE_KEYS = ['masterclass_en', 'masterclass_te', 'batch_en', 'batch_te', 'telugu_group'];
+const readSchedule = () => { try { return JSON.parse(fs.readFileSync(SCHEDULE_FILE, 'utf-8')); } catch (e) { return {}; } };
+
+app.post('/api/crm/webhook', (req, res) => {
+  const secret = process.env.CRM_WEBHOOK_SECRET;
+  const supplied = req.get('x-crm-key');
+  if (!secret || !supplied || !safeEqual(String(supplied), secret)) return res.status(404).send('Not found');
+  const b = req.body || {};
+  const sched = readSchedule();
+  for (const k of SCHEDULE_KEYS) {
+    if (b[k] === null || b[k] === '') delete sched[k]; // clear a date
+    else if (b[k] != null) sched[k] = clip(b[k], 120); // free text, e.g. "Sunday 4 January, 11 am IST"
+  }
+  sched.updatedAt = new Date().toISOString();
+  fs.writeFileSync(SCHEDULE_FILE, JSON.stringify(sched, null, 2), 'utf-8');
+  return res.json({ ok: true, schedule: sched });
+});
+
+app.get('/api/schedule', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  const s = readSchedule(), out = {};
+  for (const k of SCHEDULE_KEYS) if (s[k]) out[k] = s[k];
+  res.json({ ok: true, schedule: out });
+});
+
 app.get('/api/inquiries', (req, res) => {
   const adminKey = process.env.ADMIN_KEY;
   const supplied = req.get('x-admin-key');
@@ -447,29 +526,68 @@ if (!paymentsEnabled) {
 // Prices live ONLY here (in rupees). The browser sends a plan id, never an amount,
 // so nobody can change what they are charged by editing the page.
 const PLANS = {
-  'discovery-call': {
-    name: 'Discovery Call',
+  masterclass: {
+    name: 'Live PCOS masterclass',
+    amount: 99,
+    summary: '60-minute live online masterclass with Dr Raga Deepthi (English or Telugu batch)',
+    note: 'We send the Zoom link and reminders on WhatsApp. Tell us your language after paying.',
+  },
+  'root-plate-review': {
+    name: 'Root Plate Review',
+    amount: 499,
+    summary: 'Written review of one day of your meals and your reports, on WhatsApp within 72 hours',
+    note: 'Credited to a consult or The Root Cause 90 if you book within 30 days.',
+  },
+  consult: {
+    name: '45-minute consult',
     amount: 1000,
-    summary: '45-minute 1:1 video call with Dr. Raga',
-    note: 'This fee is credited against your program if you enrol.',
+    summary: 'One-to-one video call with Dr Raga Deepthi, in English or Telugu',
+    note: 'Credited if you join The Root Cause 90.',
   },
-  yoga: {
-    name: 'Yoga (1 month)',
-    amount: 2500,
-    summary: 'Live morning group batches for one month',
-    note: 'Monthly plan: we will reach out before your next month starts.',
+  'root-cause-90': {
+    name: 'The Root Cause 90',
+    amount: 15000,
+    summary: '90-day online PCOS programme: assessment, Root Plate plan, 12 weekly check-ins, tracker',
+    note: 'We confirm your batch start date on WhatsApp after payment.',
   },
-  'diet-coaching': {
-    name: 'Diet Coaching',
-    amount: 30000,
-    summary: '1:1 personalised nutrition programme with Dr. Raga',
+};
+// Year-end prices run until 31 Dec 2026 (IST). From 1 Jan 2027 the regular prices (4x) are charged.
+const PRICE_RISE_AT = Date.parse('2027-01-01T00:00:00+05:30');
+const REGULAR_AMOUNTS = { masterclass: 396, 'root-plate-review': 1996, consult: 4000, 'root-cause-90': 60000 };
+for (const [id, plan] of Object.entries(PLANS)) {
+  const yearEnd = plan.amount;
+  if (!REGULAR_AMOUNTS[id]) continue;
+  Object.defineProperty(plan, 'amount', { enumerable: true, get: () => (Date.now() >= PRICE_RISE_AT ? REGULAR_AMOUNTS[id] : yearEnd) });
+}
+// Telugu text for the checkout on /te/ pages (DRAFT until Deepthi reviews).
+const PLANS_TE = {
+  "masterclass": {
+    "name": "లైవ్ పీసీఓఎస్ మాస్టర్‌క్లాస్",
+    "summary": "డాక్టర్ రాగ దీప్తితో అరవై నిమిషాల లైవ్ ఆన్‌లైన్ మాస్టర్‌క్లాస్ (ఇంగ్లీష్ లేదా తెలుగు బ్యాచ్)",
+    "note": "జూమ్ లింక్, రిమైండర్స్ వాట్సాప్‌లో పంపిస్తాం. పే చేసిన తర్వాత మీ భాష చెప్పండి."
   },
-  'gut-metabolism-reset': {
-    name: 'Gut Metabolism Reset',
-    amount: 75000,
-    summary: 'Microbiome sequencing, full panels and a gut-first reset protocol',
-    note: 'This is the starting price. Dr. Raga will confirm your final scope with you before you begin.',
+  "root-plate-review": {
+    "name": "రూట్ ప్లేట్ రివ్యూ",
+    "summary": "మీ ఒక రోజు మీల్స్, రిపోర్ట్స్ మీద రాసిన రివ్యూ, డెబ్భై రెండు గంటల్లో వాట్సాప్‌లో",
+    "note": "ముప్పై రోజుల్లో కన్సల్ట్ లేదా ది రూట్ కాజ్ నైంటీ తీసుకుంటే అడ్జస్ట్ అవుతుంది."
   },
+  "consult": {
+    "name": "నలభై ఐదు నిమిషాల కన్సల్ట్",
+    "summary": "డాక్టర్ రాగ దీప్తితో వన్-టు-వన్ వీడియో కాల్, తెలుగులో లేదా ఇంగ్లీష్‌లో",
+    "note": "ది రూట్ కాజ్ నైంటీలో జాయిన్ అయితే అడ్జస్ట్ అవుతుంది."
+  },
+  "root-cause-90": {
+    "name": "ది రూట్ కాజ్ నైంటీ",
+    "summary": "తొంభై రోజుల ఆన్‌లైన్ పీసీఓఎస్ ప్రోగ్రామ్: అసెస్‌మెంట్, రూట్ ప్లేట్ ప్లాన్, పన్నెండు వీక్లీ చెక్-ఇన్స్, ట్రాకర్",
+    "note": "పేమెంట్ తర్వాత మీ బ్యాచ్ స్టార్ట్ డేట్ వాట్సాప్‌లో కన్ఫర్మ్ చేస్తాం."
+  }
+};
+// Older plans stay readable for past orders but are no longer sold.
+const RETIRED_PLANS = {
+  'discovery-call': { name: 'Discovery Call', amount: 1000 },
+  yoga: { name: 'Yoga (1 month)', amount: 2500 },
+  'diet-coaching': { name: 'Diet Coaching', amount: 30000 },
+  'gut-metabolism-reset': { name: 'Gut Metabolism Reset', amount: 75000 },
 };
 
 const formatINR = (paise) => '\u20B9' + (paise / 100).toLocaleString('en-IN');
@@ -574,7 +692,8 @@ function orderRateLimited(ip) {
 
 // Plan list for the checkout modal (name/price shown = price charged)
 app.get('/api/plans', (req, res) => {
-  const plans = Object.entries(PLANS).map(([id, p]) => ({ id, ...p }));
+  const beforeRise = Date.now() < PRICE_RISE_AT;
+  const plans = Object.entries(PLANS).map(([id, p]) => ({ id, ...p, ...(beforeRise && REGULAR_AMOUNTS[id] ? { regular: REGULAR_AMOUNTS[id] } : {}), ...(PLANS_TE[id] ? { te: PLANS_TE[id] } : {}) }));
   res.json({ ok: true, enabled: paymentsEnabled, plans });
 });
 
