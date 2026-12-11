@@ -126,6 +126,7 @@ steps.forEach(function(s){io.observe(s)});show(0)})();
     const io = new IntersectionObserver(es => {
       es.forEach(en => { if (en.isIntersecting) seen.add(en.target); else seen.delete(en.target); });
       bar.hidden = seen.size > 0; document.body.classList.toggle('has-stick', !bar.hidden);
+      document.body.classList.toggle('hero-in', seen.has(hero)); // phones: the round chat button waits until the first buttons have scrolled away
     });
     [hero, document.getElementById('book'), document.querySelector('.cform'), document.querySelector('.foot')].filter(Boolean).forEach(el => io.observe(el));
   }

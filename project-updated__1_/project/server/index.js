@@ -843,30 +843,30 @@ for (const [id, plan] of Object.entries(PLANS)) {
 const OWNER_TEST_PLAN = { name: 'Owner test payment', amount: 1 }; // never listed; kept out of every count, alert, CRM sync and hook
 const PLANS_TE = {
   "masterclass": {
-    "name": "లైవ్ పీసీఓఎస్ మాస్టర్‌క్లాస్",
-    "summary": "డాక్టర్ రాగ దీప్తితో 60 నిమిషాల లైవ్ ఆన్‌లైన్ మాస్టర్‌క్లాస్ (ఇంగ్లీష్ లేదా తెలుగు బ్యాచ్)",
-    "note": "జూమ్ లింక్, రిమైండర్స్ వాట్సాప్‌లో పంపిస్తాం. పే చేసిన తర్వాత మీ భాష చెప్పండి."
+    "name": "Live PCOS masterclass",
+    "summary": "డాక్టర్ రాగ దీప్తితో 60 నిమిషాల live online masterclass (English లేదా తెలుగు batch)",
+    "note": "Zoom link, reminders WhatsApp లో పంపిస్తాం. Pay చేసిన తర్వాత మీ భాష చెప్పండి."
   },
   "root-plate-review": {
-    "name": "రూట్ ప్లేట్ రివ్యూ",
-    "summary": "మీ ఒక రోజు మీల్స్, రిపోర్ట్స్ చూసి రాసి ఇచ్చే రివ్యూ, 72 గంటల్లో వాట్సాప్‌లో",
-    "note": "30 రోజుల్లో కన్సల్ట్ లేదా ది రూట్ కాజ్ 90 తీసుకుంటే అడ్జస్ట్ అవుతుంది."
+    "name": "Root Plate Review",
+    "summary": "మీ ఒక రోజు meals, reports చూసి రాసి ఇచ్చే review, 72 గంటల్లో WhatsApp లో",
+    "note": "30 రోజుల్లో consult లేదా The Root Cause 90 తీసుకుంటే adjust అవుతుంది."
   },
   "consult": {
-    "name": "నలభై ఐదు నిమిషాల కన్సల్ట్",
-    "summary": "డాక్టర్ రాగ దీప్తితో వన్-టు-వన్ వీడియో కాల్, తెలుగులో లేదా ఇంగ్లీష్‌లో",
-    "note": "30 రోజుల్లో ది రూట్ కాజ్ 90లో జాయిన్ అయితే అడ్జస్ట్ అవుతుంది."
+    "name": "నలభై ఐదు నిమిషాల consult",
+    "summary": "డాక్టర్ రాగ దీప్తితో one-to-one video call, తెలుగులో లేదా English లో",
+    "note": "30 రోజుల్లో The Root Cause 90లో join అయితే adjust అవుతుంది."
   },
   "root-cause-90": {
-    "name": "ది రూట్ కాజ్ 90",
-    "summary": "90 రోజుల ఆన్‌లైన్ పీసీఓఎస్ ప్రోగ్రామ్: అసెస్‌మెంట్, రూట్ ప్లేట్ ప్లాన్, 12 వీక్లీ చెక్-ఇన్స్, ట్రాకర్",
-    "note": "పేమెంట్ తర్వాత మీ బ్యాచ్ స్టార్ట్ డేట్ వాట్సాప్‌లో కన్ఫర్మ్ చేస్తాం."
+    "name": "The Root Cause 90",
+    "summary": "90 రోజుల online PCOS programme: assessment, Root Plate plan, 12 weekly check-ins, tracker",
+    "note": "Payment తర్వాత మీ batch start date WhatsApp లో confirm చేస్తాం."
   }
 };
-Object.assign(PLANS_TE.masterclass, { assure: 'క్లాస్ స్టార్ట్ అయ్యే ముందు అడిగితే ఫుల్ రీఫండ్.' });
-Object.assign(PLANS_TE['root-plate-review'], { assure: 'మీ ఫోటోలు, రిపోర్ట్స్ పంపే ముందు అడిగితే ఫుల్ రీఫండ్.' });
-Object.assign(PLANS_TE.consult, { assure: 'కనీసం 24 గంటల ముందు క్యాన్సిల్ చేస్తే ఫుల్ రీఫండ్ లేదా కొత్త టైమ్.' });
-Object.assign(PLANS_TE['root-cause-90'], { assure: 'అసెస్‌మెంట్ కాల్ ముందు క్యాన్సిల్ చేస్తే ఫుల్ రీఫండ్.' });
+Object.assign(PLANS_TE.masterclass, { assure: 'Class start అయ్యే ముందు అడిగితే full refund.' });
+Object.assign(PLANS_TE['root-plate-review'], { assure: 'మీ photos, reports పంపే ముందు అడిగితే full refund.' });
+Object.assign(PLANS_TE.consult, { assure: 'కనీసం 24 గంటల ముందు cancel చేస్తే full refund లేదా కొత్త time.' });
+Object.assign(PLANS_TE['root-cause-90'], { assure: 'Assessment call ముందు cancel చేస్తే full refund.' });
 
 // An emailed code before paying loses buyers on phones, so it is off unless CHECKOUT_EMAIL_OTP=on.
 const REQUIRE_EMAIL_OTP = /‌(on|1|true|yes)$/i.test(process.env.CHECKOUT_EMAIL_OTP || '');
@@ -878,26 +878,26 @@ const NEXT = {
   'root-plate-review': {
     en: { steps: ['Send photos of one ordinary day of meals and your latest reports on WhatsApp. The button below opens the chat with your message ready.', 'Your written review arrives on WhatsApp within 72 hours of your photos and reports.', 'If you book a consult or join The Root Cause 90 within 30 days, this payment is credited.'],
       wa: 'Hi, I have paid for the Root Plate Review. Payment ID: {pid}. Here are my meal photos and reports.', btn: 'Send my photos on WhatsApp' },
-    te: { steps: ['మీ ఒక రోజు మీల్స్ ఫోటోలు, లేటెస్ట్ రిపోర్ట్స్ వాట్సాప్‌లో పంపండి. కింద బటన్ నొక్కితే మెసేజ్ రెడీగా ఉన్న చాట్ ఓపెన్ అవుతుంది.', 'మీ ఫోటోలు, రిపోర్ట్స్ అందిన 72 గంటల్లో మీ రివ్యూ వాట్సాప్‌లో వస్తుంది.', '30 రోజుల్లో కన్సల్ట్ లేదా ది రూట్ కాజ్ 90 తీసుకుంటే ఈ పేమెంట్ అడ్జస్ట్ అవుతుంది.'],
-      wa: 'హాయ్, నేను రూట్ ప్లేట్ రివ్యూకి పే చేశాను. పేమెంట్ ఐడీ: {pid}. నా మీల్స్ ఫోటోలు, రిపోర్ట్స్ ఇవిగో.', btn: 'వాట్సాప్‌లో ఫోటోలు పంపండి' },
+    te: { steps: ['మీ ఒక రోజు meals photos, latest reports WhatsApp లో పంపండి. కింద button నొక్కితే message ready గా ఉన్న chat open అవుతుంది.', 'మీ photos, reports అందిన 72 గంటల్లో మీ review WhatsApp లో వస్తుంది.', '30 రోజుల్లో consult లేదా The Root Cause 90 తీసుకుంటే ఈ payment adjust అవుతుంది.'],
+      wa: 'Hi, నేను Root Plate Review కి pay చేశాను. Payment ID: {pid}. నా meals photos, reports ఇవిగో.', btn: 'WhatsApp లో photos పంపండి' },
   },
   consult: {
     en: { steps: ['Message us on WhatsApp to choose a time that suits you. The button below opens the chat.', 'Keep your recent reports ready for the call. If you have none, the call still works.', 'If you join The Root Cause 90 afterwards, this fee is credited.'],
       wa: 'Hi, I have paid for a 45-minute consult. Payment ID: {pid}. These times suit me:', btn: 'Choose my time on WhatsApp' },
-    te: { steps: ['మీకు సూట్ అయ్యే టైమ్ ఫిక్స్ చేసుకోవడానికి వాట్సాప్‌లో మెసేజ్ చేయండి. కింద బటన్ చాట్ ఓపెన్ చేస్తుంది.', 'కాల్‌కి మీ రీసెంట్ రిపోర్ట్స్ రెడీగా ఉంచుకోండి. రిపోర్ట్స్ లేకపోయినా కాల్ జరుగుతుంది.', '30 రోజుల్లో ది రూట్ కాజ్ 90లో జాయిన్ అయితే ఈ ఫీజు అడ్జస్ట్ అవుతుంది.'],
-      wa: 'హాయ్, నేను 45 నిమిషాల కన్సల్ట్‌కి పే చేశాను. పేమెంట్ ఐడీ: {pid}. నాకు సూట్ అయ్యే టైమ్స్:', btn: 'వాట్సాప్‌లో టైమ్ ఫిక్స్ చేయండి' },
+    te: { steps: ['మీకు suit అయ్యే time fix చేసుకోవడానికి WhatsApp లో message చేయండి. కింద button chat open చేస్తుంది.', 'Call కి మీ recent reports ready గా ఉంచుకోండి. Reports లేకపోయినా call జరుగుతుంది.', '30 రోజుల్లో The Root Cause 90లో join అయితే ఈ ఫీజు adjust అవుతుంది.'],
+      wa: 'Hi, నేను 45 నిమిషాల consult కి pay చేశాను. Payment ID: {pid}. నాకు suit అయ్యే times:', btn: 'WhatsApp లో time fix చేయండి' },
   },
   masterclass: {
     en: { steps: ['Tell us on WhatsApp whether you want the English or the Telugu batch.', 'We send the date, the Zoom link and reminders on WhatsApp.', 'If the date does not suit you, ask for a full refund before the class starts.'],
       wa: 'Hi, I have paid for the PCOS masterclass. Payment ID: {pid}. My language:', btn: 'Tell us my language on WhatsApp' },
-    te: { steps: ['ఇంగ్లీష్ బ్యాచ్ కావాలా, తెలుగు బ్యాచ్ కావాలా వాట్సాప్‌లో చెప్పండి.', 'డేట్, జూమ్ లింక్, రిమైండర్స్ వాట్సాప్‌లో పంపిస్తాం.', 'డేట్ మీకు సూట్ కాకపోతే, క్లాస్ స్టార్ట్ అయ్యే ముందు అడిగితే ఫుల్ రీఫండ్ ఇస్తాం.'],
-      wa: 'హాయ్, నేను పీసీఓఎస్ మాస్టర్‌క్లాస్‌కి పే చేశాను. పేమెంట్ ఐడీ: {pid}. నా భాష:', btn: 'వాట్సాప్‌లో భాష చెప్పండి' },
+    te: { steps: ['English batch కావాలా, తెలుగు batch కావాలా WhatsApp లో చెప్పండి.', 'Date, Zoom link, reminders WhatsApp లో పంపిస్తాం.', 'Date మీకు suit కాకపోతే, class start అయ్యే ముందు అడిగితే full refund ఇస్తాం.'],
+      wa: 'Hi, నేను PCOS masterclass కి pay చేశాను. Payment ID: {pid}. నా భాష:', btn: 'WhatsApp లో భాష చెప్పండి' },
   },
   'root-cause-90': {
     en: { steps: ['Message us on WhatsApp to confirm your start date and book your 45-minute assessment.', 'Keep your recent reports ready. We ask for them before the assessment.', 'You can cancel for a full refund any time before the assessment call.'],
       wa: 'Hi, I have paid for The Root Cause 90. Payment ID: {pid}. Please confirm my start date.', btn: 'Confirm my start on WhatsApp' },
-    te: { steps: ['మీ స్టార్ట్ డేట్ కన్ఫర్మ్ చేసుకోవడానికి, 45 నిమిషాల అసెస్‌మెంట్ బుక్ చేయడానికి వాట్సాప్‌లో మెసేజ్ చేయండి.', 'మీ రీసెంట్ రిపోర్ట్స్ రెడీగా ఉంచుకోండి. అసెస్‌మెంట్ ముందు అడుగుతాం.', 'అసెస్‌మెంట్ కాల్ ముందు ఎప్పుడైనా క్యాన్సిల్ చేస్తే ఫుల్ రీఫండ్.'],
-      wa: 'హాయ్, నేను ది రూట్ కాజ్ 90కి పే చేశాను. పేమెంట్ ఐడీ: {pid}. నా స్టార్ట్ డేట్ కన్ఫర్మ్ చేయండి.', btn: 'వాట్సాప్‌లో డేట్ కన్ఫర్మ్ చేయండి' },
+    te: { steps: ['మీ start date confirm చేసుకోవడానికి, 45 నిమిషాల assessment book చేయడానికి WhatsApp లో message చేయండి.', 'మీ recent reports ready గా ఉంచుకోండి. Assessment ముందు అడుగుతాం.', 'Assessment call ముందు ఎప్పుడైనా cancel చేస్తే full refund.'],
+      wa: 'Hi, నేను The Root Cause 90కి pay చేశాను. Payment ID: {pid}. నా start date confirm చేయండి.', btn: 'WhatsApp లో date confirm చేయండి' },
   },
 };
 function nextFor(order, paymentId) {
@@ -907,16 +907,16 @@ function nextFor(order, paymentId) {
   const L = te ? plan.te : plan.en;
   const steps = [...L.steps];
   const classes = order.planId === 'masterclass' ? classLine(te) : '';
-  if (classes) steps.unshift((te ? 'తర్వాతి క్లాస్. ' : 'Next class. ') + classes);
+  if (classes) steps.unshift((te ? 'తర్వాతి class. ' : 'Next class. ') + classes);
   const cal = ['consult', 'root-cause-90'].includes(order.planId) ? calendarUrl() : '';
   if (cal) {
     steps[0] = order.planId === 'consult'
-      ? (te ? '"టైమ్ ఎంచుకోండి" బటన్ నొక్కి, మీకు సూట్ అయ్యే టైమ్ ఎంచుకోండి. ఏ టైమ్ కుదరకపోతే, వాట్సాప్‌లో మెసేజ్ చేయండి.' : 'Pick a time that suits you with the "Pick my time" button. If none of the times work, message us on WhatsApp.')
-      : (te ? '"టైమ్ ఎంచుకోండి" బటన్‌తో మీ 45 నిమిషాల అసెస్‌మెంట్ బుక్ చేయండి. తర్వాత స్టార్ట్ డేట్ కన్ఫర్మ్ చేయడానికి వాట్సాప్‌లో మెసేజ్ చేయండి.' : 'Book your 45-minute assessment with the "Pick my time" button, then message us on WhatsApp to confirm your start date.');
+      ? (te ? '"Time ఎంచుకోండి" button నొక్కి, మీకు suit అయ్యే time ఎంచుకోండి. ఏ time కుదరకపోతే, WhatsApp లో message చేయండి.' : 'Pick a time that suits you with the "Pick my time" button. If none of the times work, message us on WhatsApp.')
+      : (te ? '"Time ఎంచుకోండి" button తో మీ 45 నిమిషాల assessment book చేయండి. తర్వాత start date confirm చేయడానికి WhatsApp లో message చేయండి.' : 'Book your 45-minute assessment with the "Pick my time" button, then message us on WhatsApp to confirm your start date.');
   }
   return {
     steps, btn: L.btn, wa: `https://wa.me/${WA_NUMBER}?text=` + encodeURIComponent(L.wa.replace('{pid}', paymentId)),
-    ...(cal ? { calendar: cal, calendarBtn: te ? 'టైమ్ ఎంచుకోండి' : 'Pick my time' } : {}),
+    ...(cal ? { calendar: cal, calendarBtn: te ? 'Time ఎంచుకోండి' : 'Pick my time' } : {}),
   };
 }
 function receiptEmail(order, paymentId, amountText) {
@@ -925,14 +925,14 @@ function receiptEmail(order, paymentId, amountText) {
   const planName = (te && PLANS_TE[order.planId] && PLANS_TE[order.planId].name) || order.planName;
   const steps = next ? next.steps.map((x, i) => `${i + 1}. ${x}`) : [];
   const text = te
-    ? [`హాయ్ ${order.name},`, '', `థాంక్యూ. "${planName}" కోసం మీ పేమెంట్ ${amountText} అందింది.`, `పేమెంట్ ఐడీ: ${paymentId}`, '',
-        ...(next ? ['తర్వాత ఏం చేయాలి:', ...steps, '', ...(next.calendar ? [`టైమ్ ఎంచుకోండి: ${next.calendar}`, ''] : []), `వాట్సాప్ ఓపెన్ చేయండి: ${next.wa}`, ''] : []),
-        'ఇది న్యూట్రిషన్, లైఫ్‌స్టైల్ ఎడ్యుకేషన్. మీ డాక్టర్‌తో కలిసి పని చేస్తాం. ఇది మెడికల్ డయాగ్నోసిస్ లేదా ట్రీట్‌మెంట్ కాదు.', '', 'డాక్టర్ రాగ దీప్తి టీమ్', 'For Her Wellbeing']
+    ? [`Hi ${order.name},`, '', `Thank you. "${planName}" కోసం మీ payment ${amountText} అందింది.`, `Payment ID: ${paymentId}`, '',
+        ...(next ? ['తర్వాత ఏం చేయాలి:', ...steps, '', ...(next.calendar ? [`Time ఎంచుకోండి: ${next.calendar}`, ''] : []), `WhatsApp open చేయండి: ${next.wa}`, ''] : []),
+        'ఇది nutrition, lifestyle education. మీ doctor తో కలిసి పని చేస్తాం. ఇది medical diagnosis లేదా treatment కాదు.', '', 'డాక్టర్ రాగ దీప్తి team', 'For Her Wellbeing']
     : [`Hi ${order.name},`, '', `Thank you. We have received your payment of ${amountText} for "${order.planName}".`, `Payment ID: ${paymentId}`, '',
         ...(next ? ['What happens next:', ...steps, '', ...(next.calendar ? [`Pick your time: ${next.calendar}`, ''] : []), `Open WhatsApp with your message ready: ${next.wa}`, ''] : []),
         'Refund rules are on our website under Refunds. For Her Wellbeing offers nutrition and lifestyle education alongside your doctor. It is not medical diagnosis or treatment.', '',
         "Warm regards,", "Dr Raga Deepthi's team", 'For Her Wellbeing'];
-  return { to: order.email, subject: te ? `పేమెంట్ అందింది: ${planName} | For Her Wellbeing` : `Payment received: ${order.planName} | For Her Wellbeing`, text: text.join('\n') };
+  return { to: order.email, subject: te ? `Payment అందింది: ${planName} | For Her Wellbeing` : `Payment received: ${order.planName} | For Her Wellbeing`, text: text.join('\n') };
 }
 
 // Older plans stay readable for past orders but are no longer sold.
@@ -1065,7 +1065,7 @@ function followUpLink(o) {
   const first = String(o.name || '').trim().split(/\s+/)[0] || '';
   const planName = (te && PLANS_TE[o.planId] && PLANS_TE[o.planId].name) || o.planName;
   const msg = te
-    ? `హాయ్ ${first}, For Her Wellbeing నుండి డాక్టర్ రాగ దీప్తి టీమ్. మీరు \"${planName}\" బుకింగ్ స్టార్ట్ చేశారు, కానీ పేమెంట్ కంప్లీట్ అవ్వలేదు. ఏదైనా హెల్ప్ కావాలా? లేదా ముందు ఏదైనా అడగాలనుకుంటున్నారా?`
+    ? `Hi ${first}, For Her Wellbeing నుండి డాక్టర్ రాగ దీప్తి team. మీరు \"${planName}\" booking start చేశారు, కానీ payment complete అవ్వలేదు. ఏదైనా help కావాలా? లేదా ముందు ఏదైనా అడగాలనుకుంటున్నారా?`
     : `Hi ${first}, this is Dr Raga Deepthi's team at For Her Wellbeing. You started booking "${planName}" and the payment did not go through. Can we help, or would you like to ask something first?`;
   return `https://wa.me/${String(o.phone).replace(/\D/g, '')}?text=${encodeURIComponent(msg)}`;
 }
@@ -1122,16 +1122,16 @@ function careEmail(kind, o) {
   const page = { 'root-plate-review': 'review.html', masterclass: 'masterclass.html' }[o.planId] || 'programme.html';
   const resume = `${SITE_URL}/${te ? 'te/' : ''}${page}?buy=${o.planId}`;
   const until = new Date(Date.parse(o.paidAt || o.createdAt) + 30 * DAY_MS).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
-  const sign = te ? ['', 'డాక్టర్ రాగ దీప్తి టీమ్', 'For Her Wellbeing'] : ['', "Dr Raga Deepthi's team", 'For Her Wellbeing'];
+  const sign = te ? ['', 'డాక్టర్ రాగ దీప్తి team', 'For Her Wellbeing'] : ['', "Dr Raga Deepthi's team", 'For Her Wellbeing'];
   const T = {
     unfinished: te
-      ? [`${first}, మీ బుకింగ్ ఇంకా ఓపెన్‌గానే ఉంది`, [`హాయ్ ${first},`, '', `మీరు \"${plan}\" బుకింగ్ స్టార్ట్ చేశారు, కానీ కంప్లీట్ అవ్వలేదు. ఇలా జరగడం కామన్: మధ్యలో ఏదో పని వచ్చి ఉండొచ్చు, పేమెంట్ పేజీ సరిగ్గా వర్క్ అవ్వకపోయి ఉండొచ్చు, లేదా ఇంకొంచెం ఆలోచించాలనిపించి ఉండొచ్చు.`, '', `ఇంకా కావాలనుకుంటే, ఇక్కడ కంటిన్యూ చేయొచ్చు: ${resume}`, `ముందు ఏదైనా అడగాలనుకుంటే, ఈ ఈమెయిల్‌కి రిప్లై ఇవ్వండి లేదా వాట్సాప్‌లో మెసేజ్ చేయండి: ${wa}`, '', `ఇప్పుడు కుదరకపోతే ఏం పర్వాలేదు. ఫ్రీ 7 రోజుల రూట్ ప్లేట్ ఎప్పుడైనా స్టార్ట్ చేయొచ్చు: ${wa}?text=ROOT`, '', 'టేక్ కేర్,', ...sign.slice(1), '', 'మీరు బుకింగ్ స్టార్ట్ చేశారు కాబట్టే ఈ ఒక్క మెసేజ్. మళ్లీ మళ్లీ రాయం.']]
+      ? [`${first}, మీ booking ఇంకా open గానే ఉంది`, [`Hi ${first},`, '', `మీరు \"${plan}\" booking start చేశారు, కానీ complete అవ్వలేదు. ఇలా జరగడం common: మధ్యలో ఏదో పని వచ్చి ఉండొచ్చు, payment page సరిగ్గా work అవ్వకపోయి ఉండొచ్చు, లేదా ఇంకొంచెం ఆలోచించాలనిపించి ఉండొచ్చు.`, '', `ఇంకా కావాలనుకుంటే, ఇక్కడ continue చేయొచ్చు: ${resume}`, `ముందు ఏదైనా అడగాలనుకుంటే, ఈ email కి reply ఇవ్వండి లేదా WhatsApp లో message చేయండి: ${wa}`, '', `ఇప్పుడు కుదరకపోతే ఏం పర్వాలేదు. Free 7 రోజుల Root Plate ఎప్పుడైనా start చేయొచ్చు: ${wa}?text=ROOT`, '', 'Take care,', ...sign.slice(1), '', 'మీరు booking start చేశారు కాబట్టే ఈ ఒక్క message. మళ్లీ మళ్లీ రాయం.']]
       : [`${first}, your booking is still open`, [`Hi ${first},`, '', `You started booking "${plan}" with For Her Wellbeing and it did not go through. That happens: a call comes in, a payment page misbehaves, or you want to think it over.`, '', `If you would still like it, you can pick up here: ${resume}`, `If you have a question first, reply to this email or message us on WhatsApp: ${wa}`, '', `And if now is not the right time, that is completely fine. The free 7-day Root Plate is there whenever you want it: ${wa}?text=ROOT`, '', 'Take care,', ...sign.slice(1), '', 'You are getting this one note because you started a booking with us. We will not keep writing.']],
     care7: te
-      ? [`${first}, మూడు చేంజెస్ ఎలా వెళ్తున్నాయి?`, [`హాయ్ ${first},`, '', 'మీ రూట్ ప్లేట్ రివ్యూ తీసుకుని ఒక వారం అయింది. ఆ మూడు చేంజెస్ ఎలా వెళ్తున్నాయి?', '', 'ఏదైనా ఒకటి మీ డైలీ రొటీన్‌లో ఫిట్ అవ్వడం కష్టంగా ఉంటే, ఏది అని చెప్పండి. చిన్న అడ్జస్ట్‌మెంట్స్ కామన్, మేం హెల్ప్ చేస్తాం. ఈ ఈమెయిల్‌కి రిప్లై ఇవ్వండి లేదా వాట్సాప్‌లో మెసేజ్ చేయండి.', '', 'మీ రివ్యూ ఇంకా మీకు అందకపోతే, వెంటనే చెప్పండి. ఈరోజే చూస్తాం.', 'డాక్టర్ దగ్గరికి వెళ్తుంటే, రివ్యూలో ఉన్న ప్రశ్నలు తీసుకెళ్లండి.', ...sign]]
+      ? [`${first}, మూడు changes ఎలా వెళ్తున్నాయి?`, [`Hi ${first},`, '', 'మీ Root Plate Review తీసుకుని ఒక వారం అయింది. ఆ మూడు changes ఎలా వెళ్తున్నాయి?', '', 'ఏదైనా ఒకటి మీ daily routine లో fit అవ్వడం కష్టంగా ఉంటే, ఏది అని చెప్పండి. చిన్న adjustments common, మేం help చేస్తాం. ఈ email కి reply ఇవ్వండి లేదా WhatsApp లో message చేయండి.', '', 'మీ review ఇంకా మీకు అందకపోతే, వెంటనే చెప్పండి. ఈరోజే చూస్తాం.', 'Doctor దగ్గరికి వెళ్తుంటే, review లో ఉన్న ప్రశ్నలు తీసుకెళ్లండి.', ...sign]]
       : [`How are the three changes going, ${first}?`, [`Hi ${first},`, '', 'It has been a week since your Root Plate Review. How are the three changes going?', '', 'If one of them is hard to fit into your day, tell us which one. Small adjustments are normal and we are glad to help: reply here or message us on WhatsApp.', '', 'If your review has not reached you yet, tell us right away and we will sort it out today.', "If you have a doctor's visit coming up, take the questions from your review with you.", ...sign]],
     credit21: te
-      ? ['మీ క్రెడిట్ గురించి చిన్న రిమైండర్', [`హాయ్ ${first},`, '', `ఎలాంటి ప్రెజర్ లేదు, చిన్న రిమైండర్ మాత్రమే. "${plan}" కోసం మీరు కట్టిన ${formatINR(o.amount)}, ${until} వరకు కన్సల్ట్ లేదా ది రూట్ కాజ్ 90కి అడ్జస్ట్ అవుతుంది.`, '', 'ఇప్పుడున్నది మీకు సరిపోతుంటే, ఏమీ చేయాల్సిన పని లేదు. ఇంకా ముందుకు వెళ్లాలనుకుంటే, రిప్లై ఇవ్వండి లేదా వాట్సాప్‌లో మెసేజ్ చేయండి. ఆప్షన్స్ డీటెయిల్‌గా చెప్తాం.', ...sign]]
+      ? ['మీ credit గురించి చిన్న reminder', [`Hi ${first},`, '', `ఎలాంటి pressure లేదు, చిన్న reminder మాత్రమే. "${plan}" కోసం మీరు కట్టిన ${formatINR(o.amount)}, ${until} వరకు consult లేదా The Root Cause 90కి adjust అవుతుంది.`, '', 'ఇప్పుడున్నది మీకు సరిపోతుంటే, ఏమీ చేయాల్సిన పని లేదు. ఇంకా ముందుకు వెళ్లాలనుకుంటే, reply ఇవ్వండి లేదా WhatsApp లో message చేయండి. Options detail గా చెప్తాం.', ...sign]]
       : ['A small reminder about your credit', [`Hi ${first},`, '', `No pressure, just a reminder. What you paid for "${plan}" (${formatINR(o.amount)}) counts towards a consult or The Root Cause 90 until ${until}.`, '', 'If you are happy where you are, you do not need to do anything. If you would like to go further, reply here or message us on WhatsApp and we will explain the options.', ...sign]],
   }[kind];
   return { subject: T[0], text: T[1].join('\n') };
@@ -1513,14 +1513,14 @@ function whenText(v, te) {
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d);
   const h = Number(parts.find((x) => x.type === 'hour').value), mm = parts.find((x) => x.type === 'minute').value, h12 = h % 12 || 12;
   if (!te) return `${day}, ${h12}${mm === '00' ? '' : ':' + mm} ${h < 12 ? 'am' : 'pm'} India time`;
-  return `${day}, ${h < 12 ? 'ఉదయం' : h < 16 ? 'మధ్యాహ్నం' : h < 19 ? 'సాయంత్రం' : 'రాత్రి'} ${h12}:${mm} (ఇండియా టైమ్)`;
+  return `${day}, ${h < 12 ? 'ఉదయం' : h < 16 ? 'మధ్యాహ్నం' : h < 19 ? 'సాయంత్రం' : 'రాత్రి'} ${h12}:${mm} (India time)`;
 }
 // "English batch: Sunday, 10 January, 7 pm India time. Telugu batch: ..." in the page's language; empty when no class is ahead.
 function classLine(te) {
   const up = upcoming();
   const bits = [
-    up.masterclassEn && (te ? 'ఇంగ్లీష్ బ్యాచ్: ' : 'English batch: ') + whenText(up.masterclassEn, te),
-    up.masterclassTe && (te ? 'తెలుగు బ్యాచ్: ' : 'Telugu batch: ') + whenText(up.masterclassTe, te),
+    up.masterclassEn && (te ? 'English batch: ' : 'English batch: ') + whenText(up.masterclassEn, te),
+    up.masterclassTe && (te ? 'తెలుగు batch: ' : 'Telugu batch: ') + whenText(up.masterclassTe, te),
   ].filter(Boolean);
   return bits.length ? bits.join('. ') + '.' : '';
 }

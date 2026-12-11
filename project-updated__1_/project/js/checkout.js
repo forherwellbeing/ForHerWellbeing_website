@@ -6,8 +6,8 @@
 (function () {
   var WHATSAPP = 'https://wa.me/918008383699';
   var TE = location.pathname.indexOf('/te/') === 0 || document.documentElement.lang === 'te';
-  var TE_TXT = {"Secure checkout": "సెక్యూర్ చెక్‌అవుట్", "Full name": "ఫుల్ నేమ్", "Email address": "ఈమెయిల్ అడ్రస్", "Verify email": "ఈమెయిల్ వెరిఫై చేయండి", "Enter the 6-digit code we emailed you": "మేము ఈమెయిల్ చేసిన 6 డిజిట్ కోడ్ ఎంటర్ చేయండి", "Confirm": "కన్ఫర్మ్", "WhatsApp number": "వాట్సాప్ నంబర్", "Secure payment by Razorpay: UPI, cards, netbanking and wallets.": "రేజర్‌పే ద్వారా సేఫ్ పేమెంట్: యూపీఐ, కార్డ్స్, నెట్‌బ్యాంకింగ్, వాలెట్స్.", "Payment received": "పేమెంట్ అందింది", "Message us on WhatsApp": "వాట్సాప్‌లో మెసేజ్ చేయండి", "Resend code": "కోడ్ మళ్లీ పంపండి", "Please enter a valid email address first.": "ముందు సరైన ఈమెయిల్ అడ్రస్ ఎంటర్ చేయండి.", "Sending code...": "కోడ్ పంపుతున్నాం...", "Could not send the code. Please try again.": "కోడ్ పంపలేకపోయాం. మళ్లీ ట్రై చేయండి.", "Could not reach the server. Please check your connection and try again.": "సర్వర్ కనెక్ట్ అవ్వలేదు. మీ ఇంటర్నెట్ చెక్ చేసి మళ్లీ ట్రై చేయండి.", "Please enter the 6-digit code.": "6 డిజిట్ కోడ్ ఎంటర్ చేయండి.", "Email verified. You can now pay.": "ఈమెయిల్ వెరిఫై అయింది. ఇప్పుడు పే చేయొచ్చు.", "Could not verify the code.": "కోడ్ వెరిఫై అవ్వలేదు.", "Could not reach the server. Please try again.": "సర్వర్ కనెక్ట్ అవ్వలేదు. మళ్లీ ట్రై చేయండి.", "Loading...": "లోడ్ అవుతోంది...", "That plan is not available right now.": "ఈ ప్లాన్ ఇప్పుడు అవైలబుల్‌గా లేదు.", "Online payment is not switched on yet.": "ఆన్‌లైన్ పేమెంట్ ఇంకా ఆన్ అవ్వలేదు.", "Could not load plan details. Please try again.": "ప్లాన్ డీటెయిల్స్ లోడ్ అవ్వలేదు. మళ్లీ ట్రై చేయండి.", "Confirming payment...": "పేమెంట్ కన్ఫర్మ్ చేస్తున్నాం...", "Please verify your email address before paying.": "పే చేసే ముందు ఈమెయిల్ వెరిఫై చేయండి.", "Starting payment...": "పేమెంట్ స్టార్ట్ చేస్తున్నాం...", "Could not start the payment.": "పేమెంట్ స్టార్ట్ అవ్వలేదు.", "The payment failed. You have not been charged; please try again.": "పేమెంట్ ఫెయిల్ అయింది. మీ డబ్బులు కట్ అవ్వలేదు, మళ్లీ ట్రై చేయండి.", "Something went wrong. Please try again.": "ఏదో ప్రాబ్లమ్ వచ్చింది. మళ్లీ ట్రై చేయండి.", "Pay": "పే చేయండి",
-    "Outside India? Add your country code, like +44.": "ఇండియా బయట ఉన్నారా? కంట్రీ కోడ్ యాడ్ చేయండి, +44 లాగా.", "Please check your WhatsApp number. Outside India, add your country code.": "వాట్సాప్ నంబర్ చెక్ చేయండి. ఇండియా బయట ఉంటే కంట్రీ కోడ్ యాడ్ చేయండి.", "What happens next": "తర్వాత ఏం చేయాలి", "For your receipt": "మీ రిసీట్ కోసం", "We message you here": "ఇక్కడే మీకు మెసేజ్ చేస్తాం"};
+  var TE_TXT = {"Secure checkout": "Secure checkout", "Full name": "Full name", "Email address": "Email address", "Verify email": "Email verify చేయండి", "Enter the 6-digit code we emailed you": "మేము email చేసిన 6 digit code enter చేయండి", "Confirm": "Confirm", "WhatsApp number": "WhatsApp number", "Secure payment by Razorpay: UPI, cards, netbanking and wallets.": "Razorpay ద్వారా safe payment: UPI, cards, net banking, wallets.", "Payment received": "Payment అందింది", "Message us on WhatsApp": "WhatsApp లో message చేయండి", "Resend code": "Code మళ్లీ పంపండి", "Please enter a valid email address first.": "ముందు సరైన email address enter చేయండి.", "Sending code...": "Code పంపుతున్నాం...", "Could not send the code. Please try again.": "Code పంపలేకపోయాం. మళ్లీ try చేయండి.", "Could not reach the server. Please check your connection and try again.": "Server connect అవ్వలేదు. మీ internet check చేసి మళ్లీ try చేయండి.", "Please enter the 6-digit code.": "6 digit code enter చేయండి.", "Email verified. You can now pay.": "Email verify అయింది. ఇప్పుడు pay చేయొచ్చు.", "Could not verify the code.": "Code verify అవ్వలేదు.", "Could not reach the server. Please try again.": "Server connect అవ్వలేదు. మళ్లీ try చేయండి.", "Loading...": "Load అవుతోంది...", "That plan is not available right now.": "ఈ plan ఇప్పుడు available గా లేదు.", "Online payment is not switched on yet.": "Online payment ఇంకా on అవ్వలేదు.", "Could not load plan details. Please try again.": "Plan details load అవ్వలేదు. మళ్లీ try చేయండి.", "Confirming payment...": "Payment confirm చేస్తున్నాం...", "Please verify your email address before paying.": "Pay చేసే ముందు email verify చేయండి.", "Starting payment...": "Payment start చేస్తున్నాం...", "Could not start the payment.": "Payment start అవ్వలేదు.", "The payment failed. You have not been charged; please try again.": "Payment fail అయింది. మీ డబ్బులు cut అవ్వలేదు, మళ్లీ try చేయండి.", "Something went wrong. Please try again.": "ఏదో problem వచ్చింది. మళ్లీ try చేయండి.", "Pay": "Pay చేయండి",
+    "Outside India? Add your country code, like +44.": "India బయట ఉన్నారా? Country code add చేయండి, +44 లాగా.", "Please check your WhatsApp number. Outside India, add your country code.": "WhatsApp number check చేయండి. India బయట ఉంటే country code add చేయండి.", "What happens next": "తర్వాత ఏం చేయాలి", "For your receipt": "మీ receipt కోసం", "We message you here": "ఇక్కడే మీకు message చేస్తాం"};
   function t(s) { return (TE && TE_TXT[s]) || s; }
   var plansCache = null, busy = false, current = null, verifyToken = null, cooldownTimer = null;
   function needOtp() { return !!(plansCache && plansCache.emailOtp); }
@@ -63,7 +63,7 @@
     '@media(max-width:600px){.co-overlay{padding:0;align-items:flex-end;}.co-modal{border-radius:24px 24px 0 0;max-height:94svh;padding:26px 20px 22px;}}';
 
   var consentHtml = TE
-    ? '<a href=\"/privacy-policy.html\" target=\"_blank\">ప్రైవసీ పాలసీ</a>కి ఒప్పుకుంటున్నాను. ఇది న్యూట్రిషన్, లైఫ్‌స్టైల్ కోచింగ్ అని, మెడికల్ డయాగ్నోసిస్ లేదా ట్రీట్‌మెంట్ కాదని అర్థం చేసుకున్నాను. ఈ బుకింగ్ గురించి వాట్సాప్‌లో లేదా ఈమెయిల్‌లో మెసేజ్ చేయొచ్చు.'
+    ? '<a href=\"/privacy-policy.html\" target=\"_blank\">Privacy Policy</a>కి ఒప్పుకుంటున్నాను. ఇది nutrition, lifestyle coaching అని, medical diagnosis లేదా treatment కాదని అర్థం చేసుకున్నాను. ఈ booking గురించి WhatsApp లో లేదా email లో message చేయొచ్చు.'
     : 'I agree to the <a href="/privacy-policy.html" target="_blank">Privacy Policy</a> and understand this is nutrition and lifestyle coaching, not medical diagnosis or treatment. We may message you on WhatsApp or email about this booking.';
 
   var html =
@@ -127,7 +127,7 @@
   function setBusy(on, label) {
     busy = on;
     payBtn.disabled = on || (needOtp() && !verifyToken) || !(current && plansCache && plansCache.enabled);
-    payBtn.textContent = on ? label : (current ? (TE ? inr(current.amount) + ' సేఫ్‌గా పే చేయండి' : 'Pay ' + inr(current.amount) + ' securely') : t('Pay'));
+    payBtn.textContent = on ? label : (current ? (TE ? inr(current.amount) + ' Safe గా pay చేయండి' : 'Pay ' + inr(current.amount) + ' securely') : t('Pay'));
   }
 
   // ---- email code (only when the server asks for it) ----
@@ -147,7 +147,7 @@
     btn.disabled = true;
     (function tick() {
       if (left <= 0) { btn.disabled = false; btn.textContent = t('Resend code'); return; }
-      btn.textContent = (TE ? left + ' సెకన్లలో మళ్లీ పంపొచ్చు' : 'Resend in ' + left + 's');
+      btn.textContent = (TE ? left + ' Seconds లో మళ్లీ పంపొచ్చు' : 'Resend in ' + left + 's');
       left -= 1;
       cooldownTimer = setTimeout(tick, 1000);
     })();
@@ -172,7 +172,7 @@
       if (r.ok) {
         vEl('coVBox').hidden = false;
         vEl('coCode').focus();
-        vStatus((TE ? email + 'కి 6 డిజిట్ కోడ్ పంపాం. ' + r.body.expiresInMinutes + ' నిమిషాల్లో ఎక్స్‌పైర్ అవుతుంది.' : 'We sent a 6-digit code to ' + email + '. It expires in ' + r.body.expiresInMinutes + ' minutes.'));
+        vStatus((TE ? email + 'కి 6 digit code పంపాం. ' + r.body.expiresInMinutes + ' నిమిషాల్లో expire అవుతుంది.' : 'We sent a 6-digit code to ' + email + '. It expires in ' + r.body.expiresInMinutes + ' minutes.'));
         startCooldown(r.body.resendAfterSeconds || 60);
       } else {
         vStatus((r.body && r.body.error) || t('Could not send the code. Please try again.'), 'err');
@@ -193,7 +193,7 @@
         vEl('coVBox').hidden = true;
         clearTimeout(cooldownTimer);
         vEl('coSendCode').disabled = true;
-        vEl('coSendCode').textContent = (TE ? 'వెరిఫై అయింది ✓' : 'Verified ✓');
+        vEl('coSendCode').textContent = (TE ? 'Verify అయింది ✓' : 'Verified ✓');
         vStatus(t('Email verified. You can now pay.'), 'ok');
         setBusy(false);
       } else {
@@ -247,8 +247,8 @@
       var pe = form.querySelector('.co-price');
       pe.textContent = inr(plan.amount);
       var deal = plan.regular && plan.regular > plan.amount;
-      if (deal) { var tag = document.createElement('span'); tag.textContent = TE ? 'ఇయర్-ఎండ్ ప్రైస్, డిసెంబర్ 31 వరకు' : 'Year-end price, until 31 Dec'; tag.style.cssText = 'display:inline-block;margin-left:10px;padding:2px 10px;border-radius:999px;background:#C98830;color:#fff;font:700 11px/1.7 Inter,sans-serif;vertical-align:middle'; pe.appendChild(tag); }
-      form.querySelector('.co-rise').textContent = deal ? (TE ? 'జనవరి 1, 2027 నుండి: ' : 'From 1 Jan 2027: ') + inr(plan.regular) : '';
+      if (deal) { var tag = document.createElement('span'); tag.textContent = TE ? 'Year-end price, December 31 వరకు' : 'Year-end price, until 31 Dec'; tag.style.cssText = 'display:inline-block;margin-left:10px;padding:2px 10px;border-radius:999px;background:#C98830;color:#fff;font:700 11px/1.7 Inter,sans-serif;vertical-align:middle'; pe.appendChild(tag); }
+      form.querySelector('.co-rise').textContent = deal ? (TE ? 'January 1, 2027 నుండి: ' : 'From 1 Jan 2027: ') + inr(plan.regular) : '';
       form.querySelector('.co-note').textContent = L.note || '';
       form.querySelector('.co-assure').textContent = L.assure || plan.assure || '';
       resetVerify();
@@ -272,7 +272,7 @@
       form.hidden = true;
       document.getElementById('coDone').hidden = false;
       var L = (TE && current && current.te) || current || {};
-      document.getElementById('coDoneMsg').textContent = (TE ? 'థాంక్యూ! ' + (L.name || d.planName) + ' కోసం ' + inr(d.amount / 100) + ' అందింది. రిసీట్ మీ ఈమెయిల్‌కి వస్తోంది.' : 'Thank you. We have received ' + inr(d.amount / 100) + ' for ' + d.planName + '. A receipt is on its way to your email.');
+      document.getElementById('coDoneMsg').textContent = (TE ? 'Thank you! ' + (L.name || d.planName) + ' కోసం ' + inr(d.amount / 100) + ' అందింది. Receipt మీ email కి వస్తోంది.' : 'Thank you. We have received ' + inr(d.amount / 100) + ' for ' + d.planName + '. A receipt is on its way to your email.');
       var nx = document.getElementById('coNext'), wa = document.getElementById('coDoneWa');
       nx.textContent = '';
       if (d.next && d.next.steps) {
@@ -291,14 +291,14 @@
           wa.parentNode.insertBefore(cal, wa); wa.className = 'btn ghost';
         }
       }
-      document.getElementById('coPid').textContent = (TE ? 'పేమెంట్ ఐడీ: ' : 'Payment ID: ') + d.paymentId;
+      document.getElementById('coPid').textContent = (TE ? 'Payment ID: ' : 'Payment ID: ') + d.paymentId;
       if (window.fhwTrack) fhwTrack('Purchase', { value: d.amount / 100, currency: 'INR', content_ids: [current && current.id] }, { eventID: d.paymentId, ga: { transaction_id: d.paymentId } });
       form.reset();
       resetVerify();
     }).catch(function () {
       setBusy(false);
       payBtn.disabled = true;
-      showError((TE ? 'మీ పేమెంట్ అయింది, కానీ స్క్రీన్ మీద కన్ఫర్మ్ చేయలేకపోయాం. మళ్లీ పే చేయకండి. ఈ పేమెంట్ ఐడీ మాకు పంపండి: ' : 'Your payment went through, but we could not confirm it on screen. Please do not pay again. Send us this payment ID: ') + resp.razorpay_payment_id + '.', true);
+      showError((TE ? 'మీ payment అయింది, కానీ screen మీద confirm చేయలేకపోయాం. మళ్లీ pay చేయకండి. ఈ payment ID మాకు పంపండి: ' : 'Your payment went through, but we could not confirm it on screen. Please do not pay again. Send us this payment ID: ') + resp.razorpay_payment_id + '.', true);
     });
   }
 

@@ -59,8 +59,8 @@
     var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
     var d = document.createElement('div'); d.id = 'fhw-cookie'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Privacy choice');
     d.innerHTML = TE
-      ? '<div class=\"in\"><p><strong>మీ ప్రైవసీ, మీ ఛాయిస్.</strong> సైట్ వర్క్ అవ్వడానికి అవసరమైన స్టోరేజ్ వాడతాం. మీరు ఓకే అంటే, విజిట్స్, యాడ్స్ మెజర్ చేయడానికి గూగుల్ అనలిటిక్స్, మెటా పిక్సెల్ కూడా వాడతాం. హెల్త్ డీటెయిల్స్ ఎప్పుడూ పంపం. <a href=\"/te/privacy-policy.html\">ప్రైవసీ పాలసీ</a></p>' +
-        '<div class="b"><button class="n" type="button">అవసరమైనవి మాత్రమే</button><button class="y" type="button">అనలిటిక్స్ ఓకే</button></div></div>'
+      ? '<div class=\"in\"><p><strong>మీ privacy, మీ choice.</strong> Site work అవ్వడానికి అవసరమైన storage వాడతాం. మీరు OK అంటే, visits, ads measure చేయడానికి Google Analytics, Meta Pixel కూడా వాడతాం. Health details ఎప్పుడూ పంపం. <a href=\"/te/privacy-policy.html\">Privacy Policy</a></p>' +
+        '<div class="b"><button class="n" type="button">అవసరమైనవి మాత్రమే</button><button class="y" type="button">Analytics OK</button></div></div>'
       : '<div class="in"><p><strong>Your privacy choice.</strong> We use essential storage to run this site. With your OK, we also use Google Analytics and the Meta Pixel to measure visits and ads. No health details are ever sent. <a href="/privacy-policy.html">Privacy Policy</a></p>' +
         '<div class="b"><button class="n" type="button">Essential only</button><button class="y" type="button">OK to analytics</button></div></div>';
     document.body.appendChild(d); document.body.classList.add('fhw-has-cookie');

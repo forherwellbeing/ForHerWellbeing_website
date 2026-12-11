@@ -280,7 +280,7 @@ details.fold[open]>summary::after{content:"−"}details.fold[open]>summary{margi
 .band.text details.fold{background:#fff;border-radius:24px;padding:22px 26px;box-shadow:0 14px 34px -28px rgba(59,21,48,.5);border-left:6px solid var(--ochre)}
 .band.text details.fold>summary h2{font-size:clamp(22px,2.6vw,28px)}
 .band.text details.fold>summary::before{content:"Tap to read";order:2;font:600 12px Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--berry);margin-left:auto;white-space:nowrap}
-.lang-te .band.text details.fold>summary::before{content:"చదవడానికి ట్యాప్ చేయండి";text-transform:none;letter-spacing:0}
+.lang-te .band.text details.fold>summary::before{content:"చదవడానికి tap చేయండి";text-transform:none;letter-spacing:0}
 .band.text details.fold>summary::after{order:3}
 .band.text details.fold[open]>summary::before{content:""}
 .band.text{padding:22px 0}
@@ -304,7 +304,7 @@ details.fold[open]>summary::after{content:"−"}details.fold[open]>summary{margi
 .pz{display:inline-flex;align-items:center;gap:6px;padding:1px 10px;border-radius:999px;background:rgba(201,136,48,.16);border:1px dashed rgba(201,136,48,.7);cursor:pointer;vertical-align:baseline;line-height:1.3}
 .pz>span{filter:blur(6px);user-select:none;transition:filter .35s}
 .pz::after{content:"Tap to see price";font:600 11px Inter,sans-serif;letter-spacing:.04em;color:var(--berry);white-space:nowrap}
-.lang-te .pz::after{content:"ప్రైస్ చూడండి";font-size:12px;letter-spacing:0}
+.lang-te .pz::after{content:"Price చూడండి";font-size:12px;letter-spacing:0}
 .price .pz{font-size:inherit;padding:4px 14px}.price .pz::after{font-size:12px}
 .tier.main .pz{background:rgba(255,255,255,.12);border-color:rgba(242,201,160,.7)}.tier.main .pz::after{color:#F2C9A0}
 .prices .pz{background:none;border-color:transparent;padding:0;cursor:auto}.prices .pz>span{filter:none;user-select:auto}.prices .pz::after{display:none}
@@ -493,6 +493,7 @@ details.fold[open]>summary::after{content:"−"}details.fold[open]>summary{margi
  .stickask{flex:0 0 52px;width:52px;height:52px;border-radius:50%;border:0;background:var(--wa);color:#fff;display:grid;place-items:center;cursor:pointer}
  .stickask svg{width:26px;height:26px}
  body.has-stick .ask{display:none}
+ body.hero-in .ask{display:none}
  body.has-stick .foot{padding-bottom:96px}
  .sfig{display:none!important}
  .simg{display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:cover;border-radius:16px;margin-bottom:14px}
@@ -524,7 +525,7 @@ details.fold[open]>summary::after{content:"−"}details.fold[open]>summary{margi
  .checkin .cform{padding:20px 16px}
  .lang-te{font-size:17.5px}.lang-te .btn{min-height:52px;line-height:1.35}
 }
-@media (max-width:960px){.p-review .hero-art{display:none}}
+@media (max-width:960px){.p-review .hero-art,.p-check-in .hero-art,.p-videos .hero-art{display:none}}  /* pages where the form, the booking box or the videos must stay near the top on a phone */
 @media (max-width:600px){.fsoc a.p{display:none}}
 /* hello video (shown once fill_in.py names a file) and the dots under rows that swipe sideways */
 .hello .hellov{max-width:300px;margin:20px auto 0;border-radius:22px;overflow:hidden;box-shadow:0 18px 40px -22px rgba(59,21,48,.5)}
@@ -533,3 +534,29 @@ details.fold[open]>summary::after{content:"−"}details.fold[open]>summary{margi
 .dots i{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.22;transition:opacity .2s,transform .2s}
 .dots i.on{opacity:.9;transform:scale(1.3)}
 .plum .dots,.cta .dots,.dark .dots{color:#fff}
+/* home first screen: her moments as picture tiles */
+.hstories{list-style:none;margin:24px 0 4px;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:640px}
+.hstories li{display:flex;gap:12px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:16px;padding:8px;box-shadow:0 10px 26px -20px rgba(59,21,48,.45);animation:hsin .7s cubic-bezier(.2,.7,.2,1) both}
+.hstories li:nth-child(2){animation-delay:.08s}.hstories li:nth-child(3){animation-delay:.16s}.hstories li:nth-child(4){animation-delay:.24s}
+.hstories img{width:104px;height:78px;object-fit:cover;border-radius:11px;flex:none;display:block}
+.hstories b{display:block;font:600 15.5px/1.25 var(--serif);color:var(--plum-ink)}
+.hstories span{display:block;font-size:12.5px;line-height:1.38;color:var(--ink-soft);margin-top:3px}
+.hero.has-stories .lead{margin-top:18px}
+@keyframes hsin{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.hstories li{animation:none}}
+@media (max-width:960px){
+ .hstories{grid-template-columns:repeat(4,1fr);gap:9px;margin:14px 0 0;max-width:none}
+ .hstories li{position:relative;display:block;padding:0;border:0;overflow:hidden;aspect-ratio:16/9}
+ .hstories img{width:100%;height:100%;border-radius:0}
+ .hstories li>div{position:absolute;left:0;right:0;bottom:0;padding:30px 10px 9px;background:linear-gradient(to top,rgba(38,16,31,.92),rgba(38,16,31,.55) 55%,rgba(38,16,31,0))}
+ .hstories b{color:#fff;font:600 13.5px/1.25 var(--sans)}
+ .lang-te .hstories b{font-size:13px;line-height:1.35}
+ .hstories span{display:none}
+}
+@media (max-width:600px){.hstories{grid-template-columns:1fr 1fr}}
+/* tap-to-read cards: a small picture or an icon beside the heading */
+details.fold>summary .fthumb{width:76px;height:57px;border-radius:13px;object-fit:cover;flex:none;box-shadow:0 10px 20px -14px rgba(59,21,48,.55)}
+details.fold>summary .fico{flex:none;width:48px;height:48px;border-radius:15px;display:grid;place-items:center;background:var(--plum-soft);color:var(--plum)}
+details.fold>summary .fico svg{width:25px;height:25px}
+details.fold>summary:has(.fthumb,.fico) h2{flex:1}
+@media (max-width:600px){details.fold>summary .fthumb{width:60px;height:45px;border-radius:11px}details.fold>summary .fico{width:42px;height:42px;border-radius:13px}details.fold>summary .fico svg{width:22px;height:22px}}
