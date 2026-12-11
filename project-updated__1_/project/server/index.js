@@ -777,28 +777,28 @@ for (const [id, plan] of Object.entries(PLANS)) {
 const PLANS_TE = {
   "masterclass": {
     "name": "లైవ్ పీసీఓఎస్ మాస్టర్‌క్లాస్",
-    "summary": "డాక్టర్ రాగ దీప్తితో అరవై నిమిషాల లైవ్ ఆన్‌లైన్ మాస్టర్‌క్లాస్ (ఇంగ్లీష్ లేదా తెలుగు బ్యాచ్)",
+    "summary": "డాక్టర్ రాగ దీప్తితో 60 నిమిషాల లైవ్ ఆన్‌లైన్ మాస్టర్‌క్లాస్ (ఇంగ్లీష్ లేదా తెలుగు బ్యాచ్)",
     "note": "జూమ్ లింక్, రిమైండర్స్ వాట్సాప్‌లో పంపిస్తాం. పే చేసిన తర్వాత మీ భాష చెప్పండి."
   },
   "root-plate-review": {
     "name": "రూట్ ప్లేట్ రివ్యూ",
-    "summary": "మీ ఒక రోజు మీల్స్, రిపోర్ట్స్ మీద రాసిన రివ్యూ, డెబ్భై రెండు గంటల్లో వాట్సాప్‌లో",
-    "note": "ముప్పై రోజుల్లో కన్సల్ట్ లేదా ది రూట్ కాజ్ నైంటీ తీసుకుంటే అడ్జస్ట్ అవుతుంది."
+    "summary": "మీ ఒక రోజు మీల్స్, రిపోర్ట్స్ మీద రాసిన రివ్యూ, 72 గంటల్లో వాట్సాప్‌లో",
+    "note": "30 రోజుల్లో కన్సల్ట్ లేదా ది రూట్ కాజ్ 90 తీసుకుంటే అడ్జస్ట్ అవుతుంది."
   },
   "consult": {
     "name": "నలభై ఐదు నిమిషాల కన్సల్ట్",
     "summary": "డాక్టర్ రాగ దీప్తితో వన్-టు-వన్ వీడియో కాల్, తెలుగులో లేదా ఇంగ్లీష్‌లో",
-    "note": "ది రూట్ కాజ్ నైంటీలో జాయిన్ అయితే అడ్జస్ట్ అవుతుంది."
+    "note": "30 రోజుల్లో ది రూట్ కాజ్ 90లో జాయిన్ అయితే అడ్జస్ట్ అవుతుంది."
   },
   "root-cause-90": {
-    "name": "ది రూట్ కాజ్ నైంటీ",
-    "summary": "తొంభై రోజుల ఆన్‌లైన్ పీసీఓఎస్ ప్రోగ్రామ్: అసెస్‌మెంట్, రూట్ ప్లేట్ ప్లాన్, పన్నెండు వీక్లీ చెక్-ఇన్స్, ట్రాకర్",
+    "name": "ది రూట్ కాజ్ 90",
+    "summary": "90 రోజుల ఆన్‌లైన్ పీసీఓఎస్ ప్రోగ్రామ్: అసెస్‌మెంట్, రూట్ ప్లేట్ ప్లాన్, 12 వీక్లీ చెక్-ఇన్స్, ట్రాకర్",
     "note": "పేమెంట్ తర్వాత మీ బ్యాచ్ స్టార్ట్ డేట్ వాట్సాప్‌లో కన్ఫర్మ్ చేస్తాం."
   }
 };
 Object.assign(PLANS_TE.masterclass, { assure: 'క్లాస్ స్టార్ట్ అయ్యే ముందు అడిగితే ఫుల్ రీఫండ్.' });
 Object.assign(PLANS_TE['root-plate-review'], { assure: 'మీ ఫోటోలు, రిపోర్ట్స్ పంపే ముందు అడిగితే ఫుల్ రీఫండ్.' });
-Object.assign(PLANS_TE.consult, { assure: 'కనీసం ఇరవై నాలుగు గంటల ముందు క్యాన్సిల్ చేస్తే ఫుల్ రీఫండ్ లేదా కొత్త టైమ్.' });
+Object.assign(PLANS_TE.consult, { assure: 'కనీసం 24 గంటల ముందు క్యాన్సిల్ చేస్తే ఫుల్ రీఫండ్ లేదా కొత్త టైమ్.' });
 Object.assign(PLANS_TE['root-cause-90'], { assure: 'అసెస్‌మెంట్ కాల్ ముందు క్యాన్సిల్ చేస్తే ఫుల్ రీఫండ్.' });
 
 // An emailed code before paying loses buyers on phones, so it is off unless CHECKOUT_EMAIL_OTP=on.
@@ -811,14 +811,14 @@ const NEXT = {
   'root-plate-review': {
     en: { steps: ['Send photos of one ordinary day of meals and your latest reports on WhatsApp. The button below opens the chat with your message ready.', 'Your written review arrives on WhatsApp within 72 hours of your photos and reports.', 'If you book a consult or join The Root Cause 90 within 30 days, this payment is credited.'],
       wa: 'Hi, I have paid for the Root Plate Review. Payment ID: {pid}. Here are my meal photos and reports.', btn: 'Send my photos on WhatsApp' },
-    te: { steps: ['మీ ఒక రోజు మీల్స్ ఫోటోలు, లేటెస్ట్ రిపోర్ట్స్ వాట్సాప్‌లో పంపండి. కింద బటన్ నొక్కితే మెసేజ్ రెడీగా ఉన్న చాట్ ఓపెన్ అవుతుంది.', 'మీ ఫోటోలు, రిపోర్ట్స్ అందిన డెబ్భై రెండు గంటల్లో మీ రివ్యూ వాట్సాప్‌లో వస్తుంది.', 'ముప్పై రోజుల్లో కన్సల్ట్ లేదా ది రూట్ కాజ్ నైంటీ తీసుకుంటే ఈ పేమెంట్ అడ్జస్ట్ అవుతుంది.'],
+    te: { steps: ['మీ ఒక రోజు మీల్స్ ఫోటోలు, లేటెస్ట్ రిపోర్ట్స్ వాట్సాప్‌లో పంపండి. కింద బటన్ నొక్కితే మెసేజ్ రెడీగా ఉన్న చాట్ ఓపెన్ అవుతుంది.', 'మీ ఫోటోలు, రిపోర్ట్స్ అందిన 72 గంటల్లో మీ రివ్యూ వాట్సాప్‌లో వస్తుంది.', '30 రోజుల్లో కన్సల్ట్ లేదా ది రూట్ కాజ్ 90 తీసుకుంటే ఈ పేమెంట్ అడ్జస్ట్ అవుతుంది.'],
       wa: 'హాయ్, నేను రూట్ ప్లేట్ రివ్యూకి పే చేశాను. పేమెంట్ ఐడీ: {pid}. నా మీల్స్ ఫోటోలు, రిపోర్ట్స్ ఇవిగో.', btn: 'వాట్సాప్‌లో ఫోటోలు పంపండి' },
   },
   consult: {
     en: { steps: ['Message us on WhatsApp to choose a time that suits you. The button below opens the chat.', 'Keep your recent reports ready for the call. If you have none, the call still works.', 'If you join The Root Cause 90 afterwards, this fee is credited.'],
       wa: 'Hi, I have paid for a 45-minute consult. Payment ID: {pid}. These times suit me:', btn: 'Choose my time on WhatsApp' },
-    te: { steps: ['మీకు సూట్ అయ్యే టైమ్ ఎంచుకోవడానికి వాట్సాప్‌లో మెసేజ్ చేయండి. కింద బటన్ చాట్ ఓపెన్ చేస్తుంది.', 'కాల్‌కి మీ రీసెంట్ రిపోర్ట్స్ రెడీగా ఉంచుకోండి. రిపోర్ట్స్ లేకపోయినా కాల్ జరుగుతుంది.', 'తర్వాత ది రూట్ కాజ్ నైంటీలో జాయిన్ అయితే ఈ ఫీ అడ్జస్ట్ అవుతుంది.'],
-      wa: 'హాయ్, నేను నలభై ఐదు నిమిషాల కన్సల్ట్‌కి పే చేశాను. పేమెంట్ ఐడీ: {pid}. నాకు సూట్ అయ్యే టైమ్స్:', btn: 'వాట్సాప్‌లో టైమ్ ఎంచుకోండి' },
+    te: { steps: ['మీకు సూట్ అయ్యే టైమ్ ఎంచుకోవడానికి వాట్సాప్‌లో మెసేజ్ చేయండి. కింద బటన్ చాట్ ఓపెన్ చేస్తుంది.', 'కాల్‌కి మీ రీసెంట్ రిపోర్ట్స్ రెడీగా ఉంచుకోండి. రిపోర్ట్స్ లేకపోయినా కాల్ జరుగుతుంది.', '30 రోజుల్లో ది రూట్ కాజ్ 90లో జాయిన్ అయితే ఈ ఫీజు అడ్జస్ట్ అవుతుంది.'],
+      wa: 'హాయ్, నేను 45 నిమిషాల కన్సల్ట్‌కి పే చేశాను. పేమెంట్ ఐడీ: {pid}. నాకు సూట్ అయ్యే టైమ్స్:', btn: 'వాట్సాప్‌లో టైమ్ ఎంచుకోండి' },
   },
   masterclass: {
     en: { steps: ['Tell us on WhatsApp whether you want the English or the Telugu batch.', 'We send the date, the Zoom link and reminders on WhatsApp.', 'If the date does not suit you, ask for a full refund before the class starts.'],
@@ -829,8 +829,8 @@ const NEXT = {
   'root-cause-90': {
     en: { steps: ['Message us on WhatsApp to confirm your start date and book your 45-minute assessment.', 'Keep your recent reports ready. We ask for them before the assessment.', 'You can cancel for a full refund any time before the assessment call.'],
       wa: 'Hi, I have paid for The Root Cause 90. Payment ID: {pid}. Please confirm my start date.', btn: 'Confirm my start on WhatsApp' },
-    te: { steps: ['మీ స్టార్ట్ డేట్ కన్ఫర్మ్ చేసుకోవడానికి, నలభై ఐదు నిమిషాల అసెస్‌మెంట్ బుక్ చేయడానికి వాట్సాప్‌లో మెసేజ్ చేయండి.', 'మీ రీసెంట్ రిపోర్ట్స్ రెడీగా ఉంచుకోండి. అసెస్‌మెంట్ ముందు అడుగుతాం.', 'అసెస్‌మెంట్ కాల్ ముందు ఎప్పుడైనా క్యాన్సిల్ చేస్తే ఫుల్ రీఫండ్.'],
-      wa: 'హాయ్, నేను ది రూట్ కాజ్ నైంటీకి పే చేశాను. పేమెంట్ ఐడీ: {pid}. నా స్టార్ట్ డేట్ కన్ఫర్మ్ చేయండి.', btn: 'వాట్సాప్‌లో స్టార్ట్ కన్ఫర్మ్ చేయండి' },
+    te: { steps: ['మీ స్టార్ట్ డేట్ కన్ఫర్మ్ చేసుకోవడానికి, 45 నిమిషాల అసెస్‌మెంట్ బుక్ చేయడానికి వాట్సాప్‌లో మెసేజ్ చేయండి.', 'మీ రీసెంట్ రిపోర్ట్స్ రెడీగా ఉంచుకోండి. అసెస్‌మెంట్ ముందు అడుగుతాం.', 'అసెస్‌మెంట్ కాల్ ముందు ఎప్పుడైనా క్యాన్సిల్ చేస్తే ఫుల్ రీఫండ్.'],
+      wa: 'హాయ్, నేను ది రూట్ కాజ్ 90కి పే చేశాను. పేమెంట్ ఐడీ: {pid}. నా స్టార్ట్ డేట్ కన్ఫర్మ్ చేయండి.', btn: 'వాట్సాప్‌లో డేట్ కన్ఫర్మ్ చేయండి' },
   },
 };
 function nextFor(order, paymentId) {
@@ -847,7 +847,7 @@ function receiptEmail(order, paymentId, amountText) {
   const text = te
     ? [`హాయ్ ${order.name},`, '', `థాంక్యూ. "${planName}" కోసం మీ పేమెంట్ ${amountText} అందింది.`, `పేమెంట్ ఐడీ: ${paymentId}`, '',
         ...(next ? ['తర్వాత ఏం చేయాలి:', ...steps, '', `వాట్సాప్ ఓపెన్ చేయండి: ${next.wa}`, ''] : []),
-        'ఇది న్యూట్రిషన్, లైఫ్‌స్టైల్ ఎడ్యుకేషన్. మీ డాక్టర్‌తో కలిసి పని చేస్తాం. ఇది మెడికల్ డయాగ్నసిస్ లేదా ట్రీట్‌మెంట్ కాదు.', '', 'డాక్టర్ రాగ దీప్తి టీమ్', 'For Her Wellbeing']
+        'ఇది న్యూట్రిషన్, లైఫ్‌స్టైల్ ఎడ్యుకేషన్. మీ డాక్టర్‌తో కలిసి పని చేస్తాం. ఇది మెడికల్ డయాగ్నోసిస్ లేదా ట్రీట్‌మెంట్ కాదు.', '', 'డాక్టర్ రాగ దీప్తి టీమ్', 'For Her Wellbeing']
     : [`Hi ${order.name},`, '', `Thank you. We have received your payment of ${amountText} for "${order.planName}".`, `Payment ID: ${paymentId}`, '',
         ...(next ? ['What happens next:', ...steps, '', `Open WhatsApp with your message ready: ${next.wa}`, ''] : []),
         'Refund rules are on our website under Refunds. For Her Wellbeing offers nutrition and lifestyle education alongside your doctor. It is not medical diagnosis or treatment.', '',
