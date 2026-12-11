@@ -147,6 +147,18 @@ footer img{width:56px;margin:0 auto 12px}
   .steps,.ladder{grid-template-columns:1fr}
   .tier.main{transform:none}
 }
+.askband{max-width:640px;margin:44px auto 0;padding:0 24px;text-align:center}
+.askband p{font-family:var(--serif);font-size:22px;line-height:1.3;color:var(--plum);margin-bottom:14px}
+.phonewrap{display:flex;flex-direction:column;align-items:center}
+.vsrc{font-size:12.5px;line-height:1.45;color:var(--ink-soft);max-width:270px;margin:10px auto 0;text-align:center}
+.sound{min-height:44px;padding:10px 14px}
+.bar .btn{min-height:44px;display:inline-flex;align-items:center}
+@media (max-width:860px){
+  .hero .note{margin-top:28px}
+  .chapter .num{font-size:96px;opacity:.55}
+  .ladder .tier.main{order:3}
+  .ladder .tier:first-child{border:2px solid var(--plum)}
+}
 @media (prefers-reduced-motion:reduce){
   *{animation:none!important;transition:none!important}
   html{scroll-behavior:auto}
@@ -156,7 +168,7 @@ footer img{width:56px;margin:0 auto 12px}
 .pz{display:inline-flex;align-items:center;gap:6px;padding:1px 10px;border-radius:999px;background:rgba(201,136,48,.16);border:1px dashed rgba(201,136,48,.7);cursor:pointer;vertical-align:baseline;line-height:1.3}
 .pz>span{filter:blur(6px);user-select:none;transition:filter .35s}
 .pz::after{content:"Tap to see price";font:600 11px Inter,sans-serif;letter-spacing:.04em;color:var(--berry);white-space:nowrap}
-.lang-te .pz::after{content:"ధర చూడండి";font-size:12px;letter-spacing:0}
+.lang-te .pz::after{content:"ప్రైస్ చూడండి";font-size:12px;letter-spacing:0}
 .price .pz{font-size:inherit;padding:4px 14px}.price .pz::after{font-size:12px}
 .tier.main .pz{background:rgba(255,255,255,.12);border-color:rgba(242,201,160,.7)}.tier.main .pz::after{color:#F2C9A0}
 .prices .pz{background:none;border-color:transparent;padding:0;cursor:auto}.prices .pz>span{filter:none;user-select:auto}.prices .pz::after{display:none}</style></head>
@@ -164,7 +176,7 @@ footer img{width:56px;margin:0 auto 12px}
 <div class="rail" id="rail"></div>
 <header class="bar" id="bar">
   <a class="brand" href="index.html"><img src="img/fhw-logo.png" alt="For Her Wellbeing logo">For Her Wellbeing</a>
-  <a class="btn" href="review.html">Book review</a>
+  <a class="btn" href="review.html">Review my plate</a>
 </header>
 
 <section class="hero">
@@ -192,7 +204,7 @@ footer img{width:56px;margin:0 auto 12px}
         <div class="kicker reveal">The signs</div>
         <h2 class="reveal">Her cycle stops keeping <em>time.</em></h2>
         <p class="reveal">Priya is 29, a product manager in Mumbai. Her periods come at 40 days, then 55. A darker patch appears on the back of her neck. The weight settles around her waist, even on days she barely eats.</p>
-        <p class="reveal">These are not separate problems. They are often <strong>one pattern</strong>, and the neck patch has a name.</p>
+        <p class="reveal">These are not separate problems. They are often <strong>one pattern</strong>, and the neck patch has a name: acanthosis nigricans, often linked to high insulin.</p>
       </div>
       <div class="media">
         <div class="viz reveal">
@@ -239,12 +251,13 @@ footer img{width:56px;margin:0 auto 12px}
       <div>
         <div class="kicker reveal">Then she meets a scientist</div>
         <h2 class="reveal">Someone finally explains the <em style="color:#F2B8CB">why.</em></h2>
-        <p class="reveal">Dr Raga Deepthi Ediga studies how the body handles sugar and hormones. She does not hand Priya a chart. She looks at her plate, her day and her reports, and shows her which root causes are most likely driving her pattern.</p>
+        <p class="reveal">Dr Raga Deepthi Ediga is a nutrition scientist who studies how the body handles sugar and hormones. She does not hand Priya a chart. She looks at her plate, her day and her reports, and shows her which root causes are most likely driving her pattern.</p>
         <div class="roots reveal" id="roots"><b>Insulin</b><b>Gut</b><b>Stress</b><b>Inflammation</b><b>Genes</b></div>
-        <p class="reveal">She works alongside Priya's gynaecologist, never instead of her.</p>
+        <p class="reveal">She is not a medical doctor, so she works alongside Priya's gynaecologist, never instead of her.</p>
         <div class="cred reveal"><span>PhD Pediatric Metabolism, Heidelberg, Germany</span><span>Certified in functional medicine, holistic nutrition and yoga</span></div>
       </div>
     </div>
+    <div class="askband reveal"><p>Want this read for your own plate?</p><a class="btn" href="review.html">Get my plate reviewed</a></div>
   </section>
 
   <!-- 3 -->
@@ -255,12 +268,13 @@ footer img{width:56px;margin:0 auto 12px}
         <div class="kicker reveal">The why</div>
         <h2 class="reveal">Insulin is a <em>key.</em> Hers is working overtime.</h2>
         <p class="reveal">When cells stop answering insulin, the body makes more of it. High insulin can push the ovaries to make more androgens, which can show up as irregular cycles, acne and hair fall.</p>
-        <p class="reveal">That is why "eat less" so often fails. The plan has to work on the signal, not only the scale.</p>
+        <p class="reveal">That is why "eat less" on its own is often hard to sustain. The plan has to work on the signal, not only the scale.</p>
       </div>
       <div class="media">
         <div class="phone"><span class="tag">The mechanism</span><video muted loop playsinline preload="none" poster="media/mechanism.jpg" data-src="media/mechanism.mp4"></video><button class="sound" type="button">Sound on</button></div>
       </div>
     </div>
+    <div class="askband reveal"><p>Want this read for your own plate?</p><a class="btn" href="review.html">Get my plate reviewed</a></div>
   </section>
 
   <!-- 4 -->
@@ -270,7 +284,7 @@ footer img{width:56px;margin:0 auto 12px}
       <div class="text">
         <div class="kicker reveal">Her plate</div>
         <h2 class="reveal">Same food. A different <em>order.</em></h2>
-        <p class="reveal">Priya keeps her dal, her sabzi and her rice. She changes the order: vegetables first, then protein, then the carbs. Studies of meal order show a smaller sugar spike after the same meal.</p>
+        <p class="reveal">Priya keeps her dal, her sabzi and her rice. She changes the order: vegetables first, then protein, then the carbs. Small studies of meal order show a smaller sugar spike after the same meal. Your own response may differ.</p>
         <p class="reveal">No banned foods, no crash phase. Food she already cooks, at home and in her office tiffin.</p>
       </div>
       <div class="media">
@@ -327,7 +341,7 @@ footer img{width:56px;margin:0 auto 12px}
       <div class="text">
         <div class="kicker reveal">Her future</div>
         <h2 class="reveal">She tracks what <em>matters</em> to her.</h2>
-        <p class="reveal">Cycle length, waist, energy at 4 pm, and the lab trends she reviews with her doctor. Measured on day 1, day 45 and day 90, so she can see her own progress instead of guessing.</p>
+        <p class="reveal">Cycle length, waist, energy at 4 pm, and the lab trends she reviews with her doctor. Measured on day 1, day 45 and day 90, so she can see what is changing instead of guessing.</p>
         <p class="reveal">And if she is planning a pregnancy, she walks into her gynaecologist's room with a clear picture of her own body.</p>
       </div>
       <div class="media">
@@ -339,9 +353,9 @@ footer img{width:56px;margin:0 auto 12px}
             <g id="bars"></g>
             <g font-family="Inter,sans-serif" font-size="9" fill="#6B655C" text-anchor="middle"><text x="80" y="158">day 1</text><text x="140" y="158">45</text><text x="200" y="158">90</text></g>
           </svg>
-          <div class="cap">Her tracker, shared with her doctor</div>
+          <div class="cap">Illustrative tracker, shared with her doctor</div>
         </div>
-        <div class="phone"><span class="tag">Planning a family</span><video muted loop playsinline preload="none" poster="media/months.jpg" data-src="media/months.mp4"></video><button class="sound" type="button">Sound on</button></div>
+        <div class="phonewrap"><div class="phone"><span class="tag">Planning a family</span><video muted loop playsinline preload="none" poster="media/months-cover.jpg" data-src="media/months.mp4"></video><button class="sound" type="button">Sound on</button></div><p class="vsrc">One study of 346 women with best-case timing (Gnoth, 2003). It is not a prediction for you. Plan a pregnancy with your gynaecologist.</p></div>
       </div>
     </div>
   </section>
@@ -351,18 +365,18 @@ footer img{width:56px;margin:0 auto 12px}
   <div class="wrap">
     <div class="kicker reveal" style="text-align:center">Your journey can start the same way</div>
     <h2 class="reveal">PCOS is not your fault. And it is not just "lose weight".</h2>
-    <p class="sub reveal">Understand what is driving yours, and get a plan built on the Indian home food you already cook. From a metabolism scientist, alongside your gynaecologist.</p>
+    <p class="sub reveal">Understand what is driving yours, and get a plan built on the Indian home food you already cook. From a metabolism scientist who has worked with 150+ women, alongside your gynaecologist.</p>
     <div class="steps">
       <div class="step reveal"><i>1</i><h3>Send your plate</h3><p>Photos of one day of meals and your latest reports, on WhatsApp.</p></div>
-      <div class="step reveal"><i>2</i><h3>Get your written review</h3><p>Your likely root-cause pattern, three changes to your plate, and questions for your doctor.</p></div>
-      <div class="step reveal"><i>3</i><h3>Follow your 90 days</h3><p>The Root Cause 90: weekly check-ins and a tracker, alongside your gynaecologist.</p></div>
+      <div class="step reveal"><i>2</i><h3>Get your written review</h3><p>Within 72 hours: your likely root-cause pattern, three changes to your plate, and questions for your doctor. Checked and signed off by Dr Raga Deepthi.</p></div>
+      <div class="step reveal"><i>3</i><h3>Choose your next step</h3><p>Only if you want more help: a consult, or The Root Cause 90 with weekly check-ins and a tracker, alongside your gynaecologist.</p></div>
     </div>
     <div class="ladder">
-      <div class="tier reveal"><h3>Start here</h3><div class="price"><span class="pz" role="button" tabindex="0" aria-label="Tap to see price"><span>₹1,996</span></span></div><b>Root Plate Review</b><ul><li>Written review of your plate and reports</li><li>3 changes to start with</li><li>Credited to your next step within 30 days</li></ul><a class="btn" href="review.html">Book your review</a></div>
+      <div class="tier reveal"><h3>Start here</h3><div class="price"><span class="pz" role="button" tabindex="0" aria-label="Tap to see price"><span>₹1,996</span></span></div><b>Root Plate Review</b><ul><li>Written review of your plate and reports</li><li>3 changes to start with</li><li>Credited to your next step within 30 days</li><li>One payment, no subscription. Full refund if you ask before you send your photos and reports</li></ul><a class="btn" href="review.html">Get my plate reviewed</a></div>
       <div class="tier main reveal"><h3>The programme</h3><div class="price"><span class="pz" role="button" tabindex="0" aria-label="Tap to see price"><span>₹60,000</span></span></div><b>The Root Cause 90</b><ul><li>45-minute root-cause assessment</li><li>Personal Root Plate plan on your home food</li><li>12 weekly check-ins and WhatsApp support</li><li>Tracker at day 1, 45 and 90, and a summary for your doctor</li></ul><a class="btn" href="programme.html">Ask about the next batch</a></div>
       <div class="tier reveal"><h3>Talk it through</h3><div class="price"><span class="pz" role="button" tabindex="0" aria-label="Tap to see price"><span>₹4,000</span></span></div><b>45-minute consult</b><ul><li>One-to-one video call with Dr Raga Deepthi</li><li>English or Telugu</li><li>Credited if you join the programme</li></ul><a class="btn ghost" href="programme.html#consult">Book a consult</a></div>
     </div>
-    <p class="fine">For Her Wellbeing offers nutrition and lifestyle education. It is not a substitute for medical diagnosis or treatment, and we work alongside your doctor. Dr Raga Deepthi Ediga is a nutrition scientist, not a medical doctor. Individual experiences vary. Science in Motion animations show published studies; small studies are labelled as such.</p>
+    <p class="fine">For Her Wellbeing offers nutrition and lifestyle education. It is not a substitute for medical diagnosis or treatment, and we work alongside your doctor. Dr Raga Deepthi Ediga is a nutrition scientist, not a medical doctor. Individual results vary. Science in Motion animations show published studies; small studies are labelled as such.</p>
   </div>
 </section>
 
@@ -459,7 +473,7 @@ footer img{width:56px;margin:0 auto 12px}
 
   // ch1: cycle stretches 28 -> 55, dots fade
   var num = document.getElementById('cycleNum'), st = {d: 28};
-  gsap.to(st, {d: 55, ease: 'none', scrollTrigger: {trigger: '#ch1', start: 'top 70%', end: 'bottom 40%', scrub: true},
+  gsap.to(st, {d: 55, ease: 'none', scrollTrigger: {trigger: '#cycle', start: 'top 85%', end: 'center 45%', scrub: true},
     onUpdate: function(){
       num.textContent = Math.round(st.d);
       var lost = Math.round((st.d - 28) / 27 * 18);
@@ -478,18 +492,18 @@ footer img{width:56px;margin:0 auto 12px}
   // ch4: plate builds in order
   gsap.set('#plate .seg', {scale: 0, transformOrigin: '100px 100px'});
   gsap.set('#plate .lab', {opacity: 0});
-  var ptl = gsap.timeline({scrollTrigger: {trigger: '#ch4', start: 'top 65%', end: 'center 45%', scrub: true}});
+  var ptl = gsap.timeline({scrollTrigger: {trigger: '#plate', start: 'top 85%', end: 'center 50%', scrub: true}});
   gsap.utils.toArray('#plate .seg').forEach(function(s, i){
     ptl.to(s, {scale: 1, ease: 'back.out(1.6)', duration: 1}, i).to(gsap.utils.toArray('#plate .lab')[i], {opacity: 1, duration: 0.5}, i + 0.5);
   });
 
   // ch5: draw both curves
-  gsap.timeline({scrollTrigger: {trigger: '#ch5', start: 'top 65%', end: 'center 45%', scrub: true}})
+  gsap.timeline({scrollTrigger: {trigger: '#curve', start: 'top 85%', end: 'center 50%', scrub: true}})
     .to('#sit', {strokeDashoffset: 0, ease: 'none'}).to('#walk', {strokeDashoffset: 0, ease: 'none'}, '-=0.4');
 
   // ch6: tracker grows
   var bt = {p: 0};
-  gsap.to(bt, {p: 1, ease: 'none', scrollTrigger: {trigger: '#ch6', start: 'top 65%', end: 'center 45%', scrub: true},
+  gsap.to(bt, {p: 1, ease: 'none', scrollTrigger: {trigger: '#track', start: 'top 85%', end: 'center 50%', scrub: true},
     onUpdate: function(){
       barEls.forEach(function(b, i){
         var col = i % 3, local = Math.max(0, Math.min(1, bt.p * 3 - col));

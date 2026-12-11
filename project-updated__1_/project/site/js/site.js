@@ -178,6 +178,39 @@ document.querySelectorAll('.tvframe').forEach(fr => {
   }
 }
 
+/* dots under rows that swipe sideways on phones, so it is clear there is more to the right */
+(function () {
+  var rows = [].slice.call(document.querySelectorAll('.swipe,.scards,.rgrid,.qgrid,.tvgrid,.cards.c2,.cards.c3,.ladder'));
+  var builders = rows.map(function (row) {
+    var dots = null, raf = 0;
+    function mark() {
+      raf = 0; if (!dots) return;
+      var kids = row.children, left = row.getBoundingClientRect().left, best = 0, gap = 1e9;
+      for (var i = 0; i < kids.length; i++) { var d = Math.abs(kids[i].getBoundingClientRect().left - left); if (d < gap) { gap = d; best = i; } }
+      if (row.scrollLeft + row.clientWidth >= row.scrollWidth - 4) best = kids.length - 1;
+      for (var k = 0; k < dots.children.length; k++) dots.children[k].className = k === best ? 'on' : '';
+    }
+    function build() {
+      var n = row.children.length, scrolls = row.scrollWidth > row.clientWidth + 8;
+      if (!scrolls || n < 2 || n > 12) { if (dots) { dots.remove(); dots = null; } return; }
+      if (!dots || dots.children.length !== n) {
+        if (dots) dots.remove();
+        dots = document.createElement('div'); dots.className = 'dots'; dots.setAttribute('aria-hidden', 'true');
+        for (var i = 0; i < n; i++) dots.appendChild(document.createElement('i'));
+        row.insertAdjacentElement('afterend', dots);
+      }
+      mark();
+    }
+    row.addEventListener('scroll', function () { if (!raf) raf = requestAnimationFrame(mark); }, { passive: true });
+    build();
+    return build;
+  });
+  var again = function () { builders.forEach(function (b) { b(); }); };
+  window.addEventListener('resize', again);
+  window.addEventListener('load', again);
+  document.addEventListener('toggle', again, true);
+})();
+
 /* prices behind a tap: one tap shows every price on the page, remembered for the visit. After that the chips are plain text for screen readers too. */
 (function(){var B=document.body;
 function open(track){B.classList.add("prices");[].forEach.call(document.querySelectorAll(".pz"),function(p){p.removeAttribute("aria-label");p.removeAttribute("role");p.removeAttribute("tabindex")});

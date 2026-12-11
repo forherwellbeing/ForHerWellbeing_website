@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#3B1530">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="FHW desk">
+<link rel="icon" type="image/png" href="/img/fhw-logo.png"><link rel="apple-touch-icon" href="/img/fhw-logo.png">
+<title>Owner desk | For Her Wellbeing</title>
+<style>
+:root{--plum:#3B1530;--plum-mid:#6C3159;--plum-soft:#EADFE3;--ink:#2A2621;--soft:#5F5950;--line:#E4D6C6;--paper:#FCF7F1;--cream:#F6EDE2;--ochre:#D9822B;--wa:#1F7A4D;--bad:#A3271B;--badbg:#FBE9E6;--warnbg:#FFF4DF;--ok:#1F7A4D}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif}
+header{background:var(--plum);color:#fff;padding:14px 16px;display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:5}
+header h1{font-size:1.05rem;margin:0;flex:1;font-weight:650}
+header small{display:block;font-weight:400;opacity:.8;font-size:.78rem}
+header button{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.45);border-radius:10px;min-height:40px;padding:0 12px;font:inherit;font-size:.9rem}
+main{max-width:760px;margin:0 auto;padding:14px 14px 60px}
+h2{font-size:1.02rem;margin:0 0 4px;color:var(--plum)}
+h2 .n{background:var(--plum-soft);color:var(--plum);border-radius:99px;padding:1px 9px;font-size:.82rem;margin-left:6px}
+.hint{color:var(--soft);font-size:.88rem;margin:0 0 10px}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;margin:0 0 14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:11px;border:1px solid var(--plum);background:var(--plum);color:#fff;font:inherit;font-weight:600;font-size:.95rem;text-decoration:none;cursor:pointer}
+.btn.wa{background:var(--wa);border-color:var(--wa)}
+.btn.ghost{background:#fff;color:var(--plum)}
+.btn.small{min-height:40px;padding:0 12px;font-size:.88rem}
+.btn[disabled]{opacity:.55}
+input,select{font:inherit;font-size:16px;width:100%;min-height:46px;border:1px solid var(--line);border-radius:10px;padding:8px 11px;background:#fff;color:var(--ink)}
+label{display:block;font-size:.88rem;font-weight:600;margin:10px 0 4px}
+label small{font-weight:400;color:var(--soft)}
+.tabs{display:flex;gap:6px;margin:0 0 10px}
+.tabs button{flex:1;min-height:40px;border-radius:10px;border:1px solid var(--line);background:#fff;font:inherit;font-size:.9rem;color:var(--ink)}
+.tabs button[aria-pressed=true]{background:var(--plum);color:#fff;border-color:var(--plum)}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tile{background:var(--cream);border-radius:12px;padding:10px 8px;text-align:center}
+.tile b{display:block;font-size:1.45rem;line-height:1.1;color:var(--plum)}
+.tile span{font-size:.76rem;color:var(--soft)}
+ul.rows{list-style:none;margin:0;padding:0}
+ul.rows li{border-top:1px solid var(--line);padding:12px 0}
+ul.rows li:first-child{border-top:0}
+li.done{opacity:.5}
+.top{display:flex;gap:8px;align-items:baseline}
+.top b{flex:1;font-size:1rem;overflow-wrap:anywhere}
+.amt{font-weight:650;color:var(--plum)}
+.what{font-size:.95rem;overflow-wrap:anywhere}
+.detail{font-size:.9rem;color:var(--soft);overflow-wrap:anywhere;white-space:pre-wrap}
+.meta{font-size:.8rem;color:var(--soft);margin:3px 0 8px}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-block;border-radius:99px;padding:1px 9px;font-size:.78rem;font-weight:600}
+.chip.bad{background:var(--badbg);color:var(--bad)}
+.empty{color:var(--soft);font-size:.92rem;margin:4px 0 0}
+.note{border-radius:12px;padding:11px 13px;margin:0 0 10px;font-size:.92rem}
+.note.bad{background:var(--badbg);color:var(--bad);border:1px solid #EBC3BC}
+.note.warn{background:var(--warnbg);color:#6B4A07;border:1px solid #F0DCB0}
+.note b{display:block}
+ul.check{list-style:none;margin:0 0 12px;padding:0}
+ul.check li{padding:7px 0 7px 28px;position:relative;border-top:1px solid var(--line);font-size:.93rem}
+ul.check li:first-child{border-top:0}
+ul.check li::before{position:absolute;left:2px;top:7px;font-weight:700}
+ul.check li.y::before{content:"\2713";color:var(--ok)}
+ul.check li.n::before{content:"\2717";color:var(--bad)}
+ul.check li.i::before{content:"\2022";color:var(--soft)}
+ul.check small{display:block;color:var(--soft)}
+ul.check li.n small{color:var(--bad)}
+.links{display:flex;flex-wrap:wrap;gap:8px}
+.more{background:none;border:0;color:var(--plum-mid);font:inherit;font-size:.88rem;text-decoration:underline;padding:8px 0;cursor:pointer}
+#signin{max-width:420px;margin:40px auto}
+.msg{font-size:.92rem;margin:10px 0 0}
+.msg.bad{color:var(--bad)}.msg.ok{color:var(--ok)}
+ol.steps{margin:10px 0 0;padding-left:0;list-style:none;font-size:.93rem}
+ol.steps li{padding:4px 0 4px 26px;position:relative}
+ol.steps li::before{position:absolute;left:2px;font-weight:700}
+ol.steps li.y::before{content:"\2713";color:var(--ok)}
+ol.steps li.n::before{content:"\2717";color:var(--bad)}
+ol.steps li.w::before{content:"\2026";color:var(--soft)}
+[hidden]{display:none!important}
+@media (min-width:560px){.tiles{grid-template-columns:repeat(6,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Owner desk<small id="stamp">For Her Wellbeing</small></h1>
+  <button id="refresh" type="button" hidden>Refresh</button>
+  <button id="signout" type="button" hidden>Sign out</button>
+</header>
+<main>
+  <form id="signin" class="card" hidden autocomplete="on">
+    <h2>Sign in</h2>
+    <p class="hint">Type the owner key (the ADMIN_KEY you set in the hosting settings). This phone stays signed in for 30 days.</p>
+    <input type="text" name="username" value="owner" autocomplete="username" hidden>
+    <label for="key">Owner key</label>
+    <input id="key" name="password" type="password" autocomplete="current-password" required>
+    <p style="margin:12px 0 0"><button class="btn" type="submit" id="signinBtn">Open</button></p>
+    <p class="msg bad" id="signinMsg" role="alert"></p>
+  </form>
+
+  <div id="app" hidden>
+    <div id="alerts"></div>
+
+    <section class="card">
+      <div class="tabs" id="tabs">
+        <button type="button" data-r="today" aria-pressed="true">Today</button>
+        <button type="button" data-r="yesterday" aria-pressed="false">Yesterday</button>
+        <button type="button" data-r="week" aria-pressed="false">Last 7 days</button>
+      </div>
+      <div class="tiles" id="tiles"></div>
+    </section>
+
+    <section class="card" id="s-unfinished">
+      <h2>Did not finish paying <span class="n"></span></h2>
+      <p class="hint">She started a booking and stopped. One kind message, then leave it with her. The WhatsApp button opens the chat with the message ready.</p>
+      <ul class="rows"></ul>
+    </section>
+    <section class="card" id="s-questions">
+      <h2>Questions <span class="n"></span></h2>
+      <p class="hint">From "Ask us" and the contact form, last 7 days.</p>
+      <ul class="rows"></ul>
+    </section>
+    <section class="card" id="s-checkins">
+      <h2>Health check-ins <span class="n"></span></h2>
+      <p class="hint">She filled the 2-minute check-in and asked to hear from you.</p>
+      <ul class="rows"></ul>
+    </section>
+    <section class="card" id="s-paid">
+      <h2>Paid <span class="n"></span></h2>
+      <p class="hint">Tick "Done" when her review is sent or her call is booked.</p>
+      <ul class="rows"></ul>
+    </section>
+    <section class="card" id="s-guides">
+      <h2>Free guide downloads <span class="n"></span></h2>
+      <ul class="rows"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Dates shown on the site</h2>
+      <p class="hint">Saved dates appear on the masterclass and programme pages straight away, in English and Telugu. A date leaves the site by itself once it has passed. Empty box = nothing shown.</p>
+      <form id="dates">
+        <label for="d-masterclassEn">Next masterclass, English batch <small>(India time)</small></label>
+        <input id="d-masterclassEn" type="datetime-local">
+        <label for="d-masterclassTe">Next masterclass, Telugu batch <small>(India time)</small></label>
+        <input id="d-masterclassTe" type="datetime-local">
+        <label for="d-batchStart">Next 90-day batch starts</label>
+        <input id="d-batchStart" type="date">
+        <label for="d-calendarUrl">Calendar link for consults <small>(optional; shown after she pays)</small></label>
+        <input id="d-calendarUrl" type="url" inputmode="url" placeholder="https://">
+        <p style="margin:12px 0 0"><button class="btn" type="submit">Save</button></p>
+        <p class="msg" id="datesMsg" role="status"></p>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Site check</h2>
+      <ul class="check" id="check"></ul>
+      <div class="links">
+        <button class="btn ghost small" type="button" id="testEmail">Send me a test email</button>
+      </div>
+      <p class="msg" id="testEmailMsg" role="status"></p>
+    </section>
+
+    <section class="card">
+      <h2>₹1 test payment</h2>
+      <p class="hint">Pays a real ₹1 through Razorpay and checks every step: the payment, the website's confirmation, Razorpay's own call back, and both emails. It is kept out of your numbers. Use your own email and number.</p>
+      <form id="pay">
+        <label for="p-email">Your email <small>(the receipt goes here)</small></label>
+        <input id="p-email" type="email" autocomplete="email" required>
+        <label for="p-phone">Your WhatsApp number</label>
+        <input id="p-phone" type="tel" inputmode="tel" autocomplete="tel" required>
+        <p style="margin:12px 0 0"><button class="btn" type="submit" id="payBtn">Pay ₹1 and check</button></p>
+      </form>
+      <ol class="steps" id="payOut"></ol>
+    </section>
+
+    <section class="card">
+      <h2>Emails customers get</h2>
+      <p class="hint">Read them as she would. The three timed notes stay off until you switch them on.</p>
+      <div class="links">
+        <a class="btn ghost small" target="_blank" rel="noopener" href="/api/admin/summary?as=email">Your morning summary</a>
+        <a class="btn ghost small" target="_blank" rel="noopener" href="/api/admin/email-preview?kind=unfinished&amp;lang=en">Did not finish paying</a>
+        <a class="btn ghost small" target="_blank" rel="noopener" href="/api/admin/email-preview?kind=unfinished&amp;lang=te">Same, Telugu</a>
+        <a class="btn ghost small" target="_blank" rel="noopener" href="/api/admin/email-preview?kind=care7&amp;lang=en">7 days after a review</a>
+        <a class="btn ghost small" target="_blank" rel="noopener" href="/api/admin/email-preview?kind=care7&amp;lang=te">Same, Telugu</a>
+        <a class="btn ghost small" target="_blank" rel="noopener" href="/api/admin/email-preview?kind=credit21&amp;lang=en">Credit reminder, day 21</a>
+        <a class="btn ghost small" target="_blank" rel="noopener" href="/api/admin/email-preview?kind=credit21&amp;lang=te">Same, Telugu</a>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Download lists</h2>
+      <p class="hint">Spreadsheet files. They hold personal and health details: keep them on your own devices.</p>
+      <div class="links">
+        <a class="btn ghost small" href="/api/admin/export/orders">Bookings and payments</a>
+        <a class="btn ghost small" href="/api/admin/export/intake">"Ask us" questions</a>
+        <a class="btn ghost small" href="/api/admin/export/inquiries">Contact form</a>
+        <a class="btn ghost small" href="/api/admin/export/checkins">Health check-ins</a>
+        <a class="btn ghost small" href="/api/admin/export/leads">Free guide downloads</a>
+        <a class="btn ghost small" href="/api/admin/export/research">Research copy (no names)</a>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Erase a person's data</h2>
+      <p class="hint">For a "please delete my data" request. Removes her from the questions, check-ins, contact form, free-guide list and the research copy. Paid orders stay, as payment records must be kept. This cannot be undone.</p>
+      <form id="erase">
+        <label for="e-who">Her WhatsApp number or email</label>
+        <input id="e-who" required>
+        <p style="margin:12px 0 0"><button class="btn ghost" type="submit">Erase</button></p>
+        <p class="msg" id="eraseMsg" role="status"></p>
+      </form>
+    </section>
+
+    <p class="hint">Tip: in your phone's browser menu choose "Add to Home screen" to open this like an app.</p>
+  </div>
+</main>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var data = null, range = 'today', loadedAt = 0, showDone = {};
+
+  function api(path, body) {
+    var opt = { credentials: 'same-origin', cache: 'no-store' };
+    if (body !== undefined) {
+      opt.method = 'POST';
+      opt.headers = { 'Content-Type': 'application/json', 'x-owner': '1' };
+      opt.body = JSON.stringify(body);
+    }
+    return fetch(path, opt);
+  }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  }
+  function when(iso) {
+    var t = Date.parse(iso);
+    if (!isFinite(t)) return '';
+    var mins = Math.round((Date.now() - t) / 60000);
+    var rel = mins < 1 ? 'just now' : mins < 60 ? mins + ' min ago' : mins < 1440 ? Math.round(mins / 60) + ' h ago' : Math.round(mins / 1440) + ' d ago';
+    return new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + ' (' + rel + ')';
+  }
+  function show(signedIn) {
+    $('signin').hidden = signedIn;
+    $('app').hidden = !signedIn;
+    $('refresh').hidden = !signedIn;
+    $('signout').hidden = !signedIn;
+  }
+
+  function load() {
+    return api('/api/admin/summary').then(function (r) {
+      if (!r.ok) { show(false); return null; }
+      return r.json();
+    }).then(function (d) {
+      if (!d) return;
+      data = d; loadedAt = Date.now();
+      show(true); render();
+    }).catch(function () {
+      $('stamp').textContent = 'Could not reach the site. Check your connection.';
+    });
+  }
+
+  function render() {
+    $('stamp').textContent = 'Updated ' + new Date(data.at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' }) + ' India time';
+    renderAlerts(); renderTiles();
+    renderList('s-unfinished', data.unfinished, 'No one is waiting. Nothing to follow up.');
+    renderList('s-questions', data.questions, 'No questions in the last 7 days.');
+    renderList('s-checkins', data.checkins, 'No check-ins in the last 7 days.');
+    renderList('s-paid', data.paid, 'No payments in the last 7 days.');
+    renderList('s-guides', data.guides, 'No downloads in the last 7 days.');
+    renderDates(); renderCheck();
+  }
+
+  function renderTiles() {
+    var c = data[range], box = $('tiles');
+    box.textContent = '';
+    [['Questions', c.questions], ['Check-ins', c.checkins], ['Free guides', c.guides], ['Bookings started', c.started], ['Paid', c.paid],
+      ['Received', '₹' + (c.revenue / 100).toLocaleString('en-IN')]].forEach(function (x) {
+      var t = el('div', 'tile'); t.appendChild(el('b', '', String(x[1]))); t.appendChild(el('span', '', x[0])); box.appendChild(t);
+    });
+  }
+
+  function renderAlerts() {
+    var h = data.health, box = $('alerts'), items = [];
+    if (!h.payments) items.push(['bad', 'Online payment is off.', 'Nobody can pay on the site. Add the Razorpay keys in the hosting settings.']);
+    if (!h.email) items.push(['bad', 'The site cannot send email.', 'No receipts and no alerts are going out. Add RESEND_API_KEY.']);
+    else if (!h.emailFromSet) items.push(['bad', 'Emails are still on the test sender.', 'Customers do not get their receipts. Set RESEND_FROM to an address on your own domain.']);
+    if (!h.dataOutsideApp) items.push(['bad', 'Saved leads and orders sit inside the app folder.', 'Every site update wipes them. Set DATA_DIR to a folder outside the app. The morning summary stays off until then.']);
+    if (h.emailFailures24h) items.push(['bad', h.emailFailures24h + (h.emailFailures24h === 1 ? ' email' : ' emails') + ' failed in the last day.', 'Tap "Send me a test email" below to see the reason.']);
+    var lost = (data.paid || []).filter(function (p) { return p.receipt === false && !p.done; });
+    if (lost.length) items.push(['bad', lost.length + (lost.length === 1 ? ' paid customer' : ' paid customers') + ' did not get the receipt email.', 'Marked in the Paid list. Please message ' + (lost.length === 1 ? 'her' : 'them') + ' on WhatsApp.']);
+    if (h.payments && !h.webhook) items.push(['warn', "Razorpay's safety-net call is not set up.", 'If she closes the page right after paying, the site may not record it. Add the webhook in Razorpay and RAZORPAY_WEBHOOK_SECRET here.']);
+    if (data.ownerKeyShort) items.push(['warn', 'Your owner key is short.', 'Use 20 or more characters, as this page shows customer details.']);
+    if (h.preview) items.push(['warn', 'This is the preview address.', 'Its saved data is wiped on every update. Customers should only ever use forherwellbeing.com.']);
+    box.textContent = '';
+    items.forEach(function (x) {
+      var n = el('div', 'note ' + x[0]); n.appendChild(el('b', '', x[1])); n.appendChild(document.createTextNode(x[2])); box.appendChild(n);
+    });
+  }
+
+  function renderList(secId, rows, emptyText) {
+    var sec = $(secId), ul = sec.querySelector('ul'), open = rows.filter(function (r) { return !r.done; }), done = rows.filter(function (r) { return r.done; });
+    sec.querySelector('.n').textContent = String(open.length);
+    ul.textContent = '';
+    var old = sec.querySelector('.more'); if (old) old.remove();
+    var oldEmpty = sec.querySelector('.empty'); if (oldEmpty) oldEmpty.remove();
+    if (!open.length) sec.appendChild(el('p', 'empty', emptyText));
+    open.concat(showDone[secId] ? done : []).forEach(function (r) { ul.appendChild(rowEl(r)); });
+    if (done.length) {
+      var b = el('button', 'more', showDone[secId] ? 'Hide done' : 'Show done (' + done.length + ')');
+      b.type = 'button';
+      b.addEventListener('click', function () { showDone[secId] = !showDone[secId]; render(); });
+      sec.appendChild(b);
+    }
+  }
+
+  function rowEl(r) {
+    var li = el('li', r.done ? 'done' : '');
+    var top = el('div', 'top'); top.appendChild(el('b', '', r.name || 'No name'));
+    if (r.amount) top.appendChild(el('span', 'amt', r.amount));
+    li.appendChild(top);
+    var what = [r.what, r.attempts > 1 ? r.attempts + ' tries' : ''].filter(Boolean).join(' · ');
+    if (what) li.appendChild(el('div', 'what', what));
+    if (r.detail) li.appendChild(el('div', 'detail', r.detail));
+    if (r.receipt === false) { var c = el('div'); c.appendChild(el('span', 'chip bad', 'Receipt email did not go')); li.appendChild(c); }
+    li.appendChild(el('div', 'meta', [when(r.at), r.language, r.from, r.phone, r.email].filter(Boolean).join(' · ')));
+    var acts = el('div', 'acts');
+    if (r.wa && r.wa.indexOf('https://wa.me/') === 0) {
+      var a = el('a', 'btn wa small', 'WhatsApp'); a.href = r.wa; a.target = '_blank'; a.rel = 'noopener'; acts.appendChild(a);
+    }
+    var digits = String(r.phone || '').replace(/[^\d+]/g, '');
+    if (digits.length >= 10) { var call = el('a', 'btn ghost small', 'Call'); call.href = 'tel:' + digits; acts.appendChild(call); }
+    if (r.email && /^[^\s@<>"']+@[^\s@<>"']+$/.test(r.email)) { var m = el('a', 'btn ghost small', 'Email'); m.href = 'mailto:' + r.email; acts.appendChild(m); }
+    var d = el('button', 'btn ghost small', r.done ? 'Not done' : 'Done'); d.type = 'button';
+    d.addEventListener('click', function () {
+      d.disabled = true;
+      api('/api/admin/done', { id: r.id, done: !r.done }).then(function (res) {
+        if (res.ok) { r.done = !r.done; render(); } else { d.disabled = false; if (res.status === 404) show(false); }
+      }).catch(function () { d.disabled = false; });
+    });
+    acts.appendChild(d);
+    li.appendChild(acts);
+    return li;
+  }
+
+  var DATE_KEYS = ['masterclassEn', 'masterclassTe', 'batchStart', 'calendarUrl'];
+  function fmtShown(v) {
+    var d = new Date(v.length === 10 ? v + 'T12:00:00+05:30' : v);
+    var o = { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' };
+    if (v.length > 10) { o.hour = 'numeric'; o.minute = '2-digit'; }
+    return d.toLocaleString('en-IN', o);
+  }
+  function shownText(s) {
+    var bits = [];
+    if (s.masterclassEn) bits.push('English class ' + fmtShown(s.masterclassEn));
+    if (s.masterclassTe) bits.push('Telugu class ' + fmtShown(s.masterclassTe));
+    if (s.batchStart) bits.push('batch starts ' + fmtShown(s.batchStart));
+    return bits.length ? 'Showing on the site now: ' + bits.join('; ') + '.' : 'No date is showing on the site right now.';
+  }
+  function renderDates() {
+    var s = data.settings || {};
+    DATE_KEYS.forEach(function (k) { var i = $('d-' + k); if (document.activeElement !== i) i.value = s[k] || ''; });
+    var m = $('datesMsg'); m.className = 'msg'; m.textContent = shownText(data.showing || {});
+  }
+
+  function renderCheck() {
+    var h = data.health, ul = $('check');
+    var rows = [
+      [h.payments ? 'y' : 'n', 'Online payment', h.payments ? '' : 'Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.'],
+      [h.webhook ? 'y' : 'n', "Razorpay's safety-net call (webhook)", h.webhook ? '' : 'Add RAZORPAY_WEBHOOK_SECRET and the webhook address in Razorpay.'],
+      [h.email ? 'y' : 'n', 'Email sending', h.email ? '' : 'Add RESEND_API_KEY.'],
+      [h.emailFromSet ? 'y' : 'n', 'Emails come from your own address', h.emailFromSet ? '' : 'Set RESEND_FROM (verify your domain in Resend first).'],
+      [h.notify ? 'y' : 'n', 'Alerts reach you by email', h.notify ? '' : 'Set NOTIFY_EMAIL.'],
+      [h.dataOutsideApp ? 'y' : 'n', 'Customer data is kept safe from updates', h.dataOutsideApp ? '' : 'Set DATA_DIR to a folder outside the app.'],
+      [h.unfinishedAlert ? 'y' : 'i', 'Alert when someone starts paying and stops', h.unfinishedAlert ? '' : 'Switched off (ABANDON_ALERT=off).'],
+      [h.dailySummary ? 'y' : 'i', 'Morning summary email', h.dailySummary ? 'Sent once a morning, India time.' : 'Off. It needs NOTIFY_EMAIL and the data folder outside the app.'],
+      [h.crm ? 'y' : 'i', 'CRM (Zoho) connected', h.crm ? '' : 'Optional. Add the Zoho keys to switch it on.'],
+      ['i', 'Timed customer emails: ' + (h.timedEmails ? 'on' : 'off'), h.timedEmails ? '' : 'Read the previews below, then set AUTO_EMAILS=on.'],
+      ['i', 'Automation links (WhatsApp tool and others): ' + (h.hooks || 0), ''],
+      ['i', 'Prices showing: ' + (h.pricing === 'regular' ? 'regular' : 'year-end') + (h.pages2027 ? '' : ' (the 1 January pages are missing)'), '']
+    ];
+    ul.textContent = '';
+    rows.forEach(function (x) { var li = el('li', x[0], x[1]); if (x[2]) li.appendChild(el('small', '', x[2])); ul.appendChild(li); });
+  }
+
+  // sign in and out
+  $('signin').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var msg = $('signinMsg'), btn = $('signinBtn'); msg.textContent = ''; btn.disabled = true;
+    api('/api/admin/login', { key: $('key').value }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        btn.disabled = false;
+        if (r.ok && d.ok) { $('key').value = ''; return load(); }
+        msg.textContent = d.keySet === false ? 'The owner key is not set on the server yet. Add ADMIN_KEY in the hosting settings.' : 'That key did not work. After 20 wrong tries the page locks for 10 minutes.';
+      });
+    }).catch(function () { btn.disabled = false; msg.textContent = 'Could not reach the site. Check your connection.'; });
+  });
+  $('signout').addEventListener('click', function () { api('/api/admin/logout', {}).then(function () { data = null; show(false); }); });
+  $('refresh').addEventListener('click', function () { load(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && data && Date.now() - loadedAt > 120000) load(); });
+  $('tabs').addEventListener('click', function (ev) {
+    var b = ev.target.closest('button'); if (!b) return;
+    range = b.getAttribute('data-r');
+    Array.prototype.forEach.call($('tabs').children, function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+    renderTiles();
+  });
+
+  // dates
+  $('dates').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var body = {}, m = $('datesMsg');
+    DATE_KEYS.forEach(function (k) { var v = $('d-' + k).value.trim(); body[k] = k === 'calendarUrl' || k === 'batchStart' ? v : v.slice(0, 16); });
+    m.className = 'msg'; m.textContent = 'Saving...';
+    api('/api/admin/settings', body).then(function (r) { return r.json().then(function (d) { return { r: r, d: d }; }); }).then(function (x) {
+      if (x.r.ok && x.d.ok) { data.settings = x.d.settings; data.showing = x.d.showing; m.className = 'msg ok'; m.textContent = 'Saved. ' + shownText(x.d.showing); }
+      else { m.className = 'msg bad'; m.textContent = x.d.bad && x.d.bad.indexOf('calendarUrl') >= 0 ? 'The calendar link must start with https://' : 'Could not save. Please check the dates.'; }
+    }).catch(function () { m.className = 'msg bad'; m.textContent = 'Could not save. Check your connection.'; });
+  });
+
+  // test email
+  $('testEmail').addEventListener('click', function () {
+    var m = $('testEmailMsg'), b = $('testEmail'); b.disabled = true; m.className = 'msg'; m.textContent = 'Sending...';
+    api('/api/admin/test-email', {}).then(function (r) { return r.json(); }).then(function (d) {
+      b.disabled = false;
+      if (d.ok) { m.className = 'msg ok'; m.textContent = 'Sent to ' + d.to + ' from ' + d.sender + '. Check your inbox (and spam).'; }
+      else { m.className = 'msg bad'; m.textContent = 'It did not send. Reason: ' + (d.reason || 'unknown') + (/own email|testing emails|verify a domain/i.test(d.reason || '') ? ' This means the sender address is still the test one: set RESEND_FROM to an address on your own domain.' : ''); }
+    }).catch(function () { b.disabled = false; m.className = 'msg bad'; m.textContent = 'Could not reach the site.'; });
+  });
+
+  // Rs 1 test payment
+  function loadRzp() {
+    if (window.Razorpay) return Promise.resolve();
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      s.onload = resolve;
+      s.onerror = function () { reject(new Error('Could not load the Razorpay window. Check your connection.')); };
+      document.head.appendChild(s);
+    });
+  }
+  function step(cls, text) { var li = el('li', cls, text); $('payOut').appendChild(li); return li; }
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function watch(id, tries, li) {
+    return api('/api/admin/order/' + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (s) {
+      if (!(s.webhookAt && s.mail) && tries < 20) return wait(3000).then(function () { return watch(id, tries + 1, li); });
+      li.remove();
+      step(s.status === 'paid' ? 'y' : 'n', s.status === 'paid' ? 'The order is saved as paid.' : 'The order is not marked paid.');
+      step(s.webhookAt ? 'y' : 'n', s.webhookAt ? "Razorpay's own call back arrived (webhook works)." : "Razorpay's own call back did not arrive within a minute. Check the webhook address and secret in Razorpay.");
+      step(s.mail && s.mail.owner ? 'y' : 'n', s.mail && s.mail.owner ? 'The "payment received" email to you was sent.' : 'The email to you did not send.');
+      step(s.mail && s.mail.customer ? 'y' : 'n', s.mail && s.mail.customer ? 'The customer receipt was sent to the email you typed.' : 'The customer receipt did not send. Customers would not get receipts either: check RESEND_FROM.');
+      step('w', 'You can refund the ₹1 in the Razorpay dashboard.');
+    });
+  }
+  $('pay').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var btn = $('payBtn'); btn.disabled = true; $('payOut').textContent = '';
+    var cust = { email: $('p-email').value.trim(), phone: $('p-phone').value.trim() };
+    api('/api/orders', { planId: 'owner-test', name: 'Site test', email: cust.email, phone: cust.phone, lang: 'en', page: '/owner' }).then(function (r) { return r.json(); }).then(function (o) {
+      if (!o.ok) throw new Error(o.error || 'Could not start the payment.');
+      step('y', 'The site created the order with Razorpay.');
+      return loadRzp().then(function () {
+        return new Promise(function (resolve, reject) {
+          var rzp = new window.Razorpay({
+            key: o.keyId, amount: o.amount, currency: o.currency, order_id: o.orderId, name: 'For Her Wellbeing', description: 'Owner test payment',
+            prefill: { name: 'Site test', email: cust.email, contact: cust.phone }, theme: { color: '#3B1530' },
+            handler: function (resp) { resolve({ o: o, resp: resp }); },
+            modal: { ondismiss: function () { reject(new Error('You closed the payment window before paying.')); } }
+          });
+          rzp.on('payment.failed', function (f) { step('n', 'A payment try failed: ' + ((f.error && f.error.description) || 'no reason given') + ' You can try again in the window.'); });
+          rzp.open();
+        });
+      });
+    }).then(function (x) {
+      step('y', 'Razorpay took the payment.');
+      return api('/api/orders/verify', { razorpay_order_id: x.resp.razorpay_order_id, razorpay_payment_id: x.resp.razorpay_payment_id, razorpay_signature: x.resp.razorpay_signature })
+        .then(function (r) { return r.json(); }).then(function (v) {
+          step(v.ok ? 'y' : 'n', v.ok ? 'The website confirmed the payment.' : 'The website could not confirm the payment: ' + (v.error || 'unknown reason'));
+          return watch(x.o.orderId, 0, step('w', "Waiting for Razorpay's call back and the emails (up to a minute)..."));
+        });
+    }).catch(function (e) { step('n', e.message || 'Something went wrong.'); }).then(function () { btn.disabled = false; });
+  });
+
+  // erase
+  $('erase').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var who = $('e-who').value.trim(), m = $('eraseMsg');
+    if (!who) return;
+    if (!window.confirm('Erase everything saved for ' + who + '? This cannot be undone.')) return;
+    m.className = 'msg'; m.textContent = 'Erasing...';
+    api('/api/admin/erase', who.indexOf('@') > 0 ? { email: who } : { phone: who }).then(function (r) { return r.json().then(function (d) { return { r: r, d: d }; }); }).then(function (x) {
+      if (!x.r.ok || !x.d.ok) { m.className = 'msg bad'; m.textContent = x.d.error || 'Could not erase. Check the number or email.'; return; }
+      var rm = x.d.removed || {}, total = Object.keys(rm).reduce(function (a, k) { return a + rm[k]; }, 0);
+      m.className = 'msg ok';
+      m.textContent = total ? 'Erased ' + total + (total === 1 ? ' record' : ' records') + '. Remove her from the CRM and the WhatsApp tool by hand as well.' : 'Nothing was saved under that number or email.';
+      $('e-who').value = ''; load();
+    }).catch(function () { m.className = 'msg bad'; m.textContent = 'Could not reach the site.'; });
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

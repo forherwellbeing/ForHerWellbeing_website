@@ -67,6 +67,7 @@ app.use((req, res, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (/\.onrender\.com$/i.test(req.hostname || '')) res.setHeader('X-Robots-Tag', 'noindex, nofollow'); // preview address
   if (process.env.NODE_ENV === 'production') res.setHeader('Strict-Transport-Security', 'max-age=15552000');
   let p;
   try {
@@ -129,6 +130,8 @@ app.use((req, res, next) => (/^\/(guides\/|og-default\.jpg$|deepthi-portrait\.jp
 // --- Mail sending via Resend (HTTPS API — avoids SMTP ports being blocked) ---
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
 const RESEND_FROM = process.env.RESEND_FROM || 'onboarding@resend.dev';
+const mailFails = []; // times of failed sends (kept for a day)
+const mailFailed = () => { mailFails.push(Date.now()); while (mailFails.length && Date.now() - mailFails[0] > 24 * 60 * 60 * 1000) mailFails.shift(); };
 
 if (!RESEND_API_KEY) {
   console.warn(
@@ -157,10 +160,12 @@ async function sendEmail({ to, subject, text, replyTo }) {
 
     if (!res.ok) {
       const errBody = await res.text();
+      mailFailed();
       return { sent: false, reason: `${res.status} ${errBody}` };
     }
     return { sent: true };
   } catch (err) {
+    mailFailed();
     return { sent: false, reason: err.message };
   }
 }
@@ -663,11 +668,47 @@ pruneCheckins();
 setInterval(pruneCheckins, 24 * 60 * 60 * 1000).unref();
 
 // --- Owner tools (need the ADMIN_KEY env var, sent as an "x-admin-key" header) ---
-function isAdmin(req) {
+// --- Owner access -------------------------------------------------------------------------------
+// Two ways in: the x-admin-key header (scripts, Terminal), or the /owner page, which trades the key once for a
+// signed cookie that page scripts cannot read (HttpOnly) and other sites cannot send (SameSite=Strict).
+const adminFails = new Map(); // ip -> times of wrong keys
+function adminKeyOk(ip, supplied) {
   const adminKey = process.env.ADMIN_KEY;
-  const supplied = req.get('x-admin-key');
-  return Boolean(adminKey && supplied && safeEqual(supplied, adminKey));
+  if (!adminKey || typeof supplied !== 'string' || !supplied) return false;
+  const now = Date.now();
+  const fails = (adminFails.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
+  if (fails.length >= 20) return false; // 20 wrong keys in 10 minutes: locked out for the rest of the window
+  if (safeEqual(supplied, adminKey)) return true;
+  fails.push(now);
+  if (adminFails.size > 5000) adminFails.clear();
+  adminFails.set(ip, fails);
+  return false;
 }
+const OWNER_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+const ownerSig = (exp) => hmacHex(process.env.ADMIN_KEY, `fhw-owner-session.${exp}`);
+function ownerCookieOk(req) {
+  if (!process.env.ADMIN_KEY) return false;
+  const m = /(?:^|;\s*)fhw_owner=(\d{10,16})\.([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '');
+  return Boolean(m) && Number(m[1]) > Date.now() && safeEqual(m[2], ownerSig(m[1]));
+}
+const ownerCookie = (value, maxAgeSec) => `fhw_owner=${value}; Path=/api; Max-Age=${maxAgeSec}; HttpOnly; SameSite=Strict${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`;
+function isAdmin(req) {
+  // A signed-in browser may read. Anything that changes data must also carry the header only our own page adds.
+  if (ownerCookieOk(req)) return req.method === 'GET' || req.get('x-owner') === '1';
+  return adminKeyOk(req.ip, req.get('x-admin-key'));
+}
+app.post('/api/admin/login', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!adminKeyOk(req.ip, req.body && req.body.key)) return res.status(401).json({ ok: false, keySet: Boolean(process.env.ADMIN_KEY) });
+  const exp = Date.now() + OWNER_SESSION_MS;
+  res.setHeader('Set-Cookie', ownerCookie(`${exp}.${ownerSig(exp)}`, OWNER_SESSION_MS / 1000));
+  return res.json({ ok: true });
+});
+app.post('/api/admin/logout', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Set-Cookie', ownerCookie('', 0));
+  res.json({ ok: true });
+});
 const EXPORTS = { checkins: () => CHECKIN_FILE, research: () => RESEARCH_FILE, intake: () => INTAKE_FILE, inquiries: () => INQUIRIES_FILE, leads: () => LEADS_FILE, orders: () => ORDERS_FILE };
 const csvCell = (v) => {
   const t = Array.isArray(v) ? v.join('; ') : v == null ? '' : String(v);
@@ -733,6 +774,7 @@ app.get('/api/schedule', (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=300');
   const s = readSchedule(), out = {};
   for (const k of SCHEDULE_KEYS) if (s[k]) out[k] = s[k];
+  Object.assign(out, scheduleFromOwner()); // dates set on the /owner page win over text pushed from the CRM
   res.json({ ok: true, schedule: out });
 });
 
@@ -798,6 +840,7 @@ for (const [id, plan] of Object.entries(PLANS)) {
   Object.defineProperty(plan, 'amount', { enumerable: true, get: () => (Date.now() >= PRICE_RISE_AT ? REGULAR_AMOUNTS[id] : yearEnd) });
 }
 // Telugu text for the checkout on /te/ pages (DRAFT until Deepthi reviews).
+const OWNER_TEST_PLAN = { name: 'Owner test payment', amount: 1 }; // never listed; kept out of every count, alert, CRM sync and hook
 const PLANS_TE = {
   "masterclass": {
     "name": "లైవ్ పీసీఓఎస్ మాస్టర్‌క్లాస్",
@@ -806,7 +849,7 @@ const PLANS_TE = {
   },
   "root-plate-review": {
     "name": "రూట్ ప్లేట్ రివ్యూ",
-    "summary": "మీ ఒక రోజు మీల్స్, రిపోర్ట్స్ మీద రాసిన రివ్యూ, 72 గంటల్లో వాట్సాప్‌లో",
+    "summary": "మీ ఒక రోజు మీల్స్, రిపోర్ట్స్ చూసి రాసి ఇచ్చే రివ్యూ, 72 గంటల్లో వాట్సాప్‌లో",
     "note": "30 రోజుల్లో కన్సల్ట్ లేదా ది రూట్ కాజ్ 90 తీసుకుంటే అడ్జస్ట్ అవుతుంది."
   },
   "consult": {
@@ -841,8 +884,8 @@ const NEXT = {
   consult: {
     en: { steps: ['Message us on WhatsApp to choose a time that suits you. The button below opens the chat.', 'Keep your recent reports ready for the call. If you have none, the call still works.', 'If you join The Root Cause 90 afterwards, this fee is credited.'],
       wa: 'Hi, I have paid for a 45-minute consult. Payment ID: {pid}. These times suit me:', btn: 'Choose my time on WhatsApp' },
-    te: { steps: ['మీకు సూట్ అయ్యే టైమ్ ఎంచుకోవడానికి వాట్సాప్‌లో మెసేజ్ చేయండి. కింద బటన్ చాట్ ఓపెన్ చేస్తుంది.', 'కాల్‌కి మీ రీసెంట్ రిపోర్ట్స్ రెడీగా ఉంచుకోండి. రిపోర్ట్స్ లేకపోయినా కాల్ జరుగుతుంది.', '30 రోజుల్లో ది రూట్ కాజ్ 90లో జాయిన్ అయితే ఈ ఫీజు అడ్జస్ట్ అవుతుంది.'],
-      wa: 'హాయ్, నేను 45 నిమిషాల కన్సల్ట్‌కి పే చేశాను. పేమెంట్ ఐడీ: {pid}. నాకు సూట్ అయ్యే టైమ్స్:', btn: 'వాట్సాప్‌లో టైమ్ ఎంచుకోండి' },
+    te: { steps: ['మీకు సూట్ అయ్యే టైమ్ ఫిక్స్ చేసుకోవడానికి వాట్సాప్‌లో మెసేజ్ చేయండి. కింద బటన్ చాట్ ఓపెన్ చేస్తుంది.', 'కాల్‌కి మీ రీసెంట్ రిపోర్ట్స్ రెడీగా ఉంచుకోండి. రిపోర్ట్స్ లేకపోయినా కాల్ జరుగుతుంది.', '30 రోజుల్లో ది రూట్ కాజ్ 90లో జాయిన్ అయితే ఈ ఫీజు అడ్జస్ట్ అవుతుంది.'],
+      wa: 'హాయ్, నేను 45 నిమిషాల కన్సల్ట్‌కి పే చేశాను. పేమెంట్ ఐడీ: {pid}. నాకు సూట్ అయ్యే టైమ్స్:', btn: 'వాట్సాప్‌లో టైమ్ ఫిక్స్ చేయండి' },
   },
   masterclass: {
     en: { steps: ['Tell us on WhatsApp whether you want the English or the Telugu batch.', 'We send the date, the Zoom link and reminders on WhatsApp.', 'If the date does not suit you, ask for a full refund before the class starts.'],
@@ -860,8 +903,21 @@ const NEXT = {
 function nextFor(order, paymentId) {
   const plan = NEXT[order.planId];
   if (!plan) return null;
-  const L = (order.lang === 'te' && plan.te) || plan.en;
-  return { steps: L.steps, btn: L.btn, wa: `https://wa.me/${WA_NUMBER}?text=` + encodeURIComponent(L.wa.replace('{pid}', paymentId)) };
+  const te = Boolean(order.lang === 'te' && plan.te);
+  const L = te ? plan.te : plan.en;
+  const steps = [...L.steps];
+  const classes = order.planId === 'masterclass' ? classLine(te) : '';
+  if (classes) steps.unshift((te ? 'తర్వాతి క్లాస్. ' : 'Next class. ') + classes);
+  const cal = ['consult', 'root-cause-90'].includes(order.planId) ? calendarUrl() : '';
+  if (cal) {
+    steps[0] = order.planId === 'consult'
+      ? (te ? '"టైమ్ ఎంచుకోండి" బటన్ నొక్కి, మీకు సూట్ అయ్యే టైమ్ ఎంచుకోండి. ఏ టైమ్ కుదరకపోతే, వాట్సాప్‌లో మెసేజ్ చేయండి.' : 'Pick a time that suits you with the "Pick my time" button. If none of the times work, message us on WhatsApp.')
+      : (te ? '"టైమ్ ఎంచుకోండి" బటన్‌తో మీ 45 నిమిషాల అసెస్‌మెంట్ బుక్ చేయండి. తర్వాత స్టార్ట్ డేట్ కన్ఫర్మ్ చేయడానికి వాట్సాప్‌లో మెసేజ్ చేయండి.' : 'Book your 45-minute assessment with the "Pick my time" button, then message us on WhatsApp to confirm your start date.');
+  }
+  return {
+    steps, btn: L.btn, wa: `https://wa.me/${WA_NUMBER}?text=` + encodeURIComponent(L.wa.replace('{pid}', paymentId)),
+    ...(cal ? { calendar: cal, calendarBtn: te ? 'టైమ్ ఎంచుకోండి' : 'Pick my time' } : {}),
+  };
 }
 function receiptEmail(order, paymentId, amountText) {
   const next = nextFor(order, paymentId);
@@ -870,10 +926,10 @@ function receiptEmail(order, paymentId, amountText) {
   const steps = next ? next.steps.map((x, i) => `${i + 1}. ${x}`) : [];
   const text = te
     ? [`హాయ్ ${order.name},`, '', `థాంక్యూ. "${planName}" కోసం మీ పేమెంట్ ${amountText} అందింది.`, `పేమెంట్ ఐడీ: ${paymentId}`, '',
-        ...(next ? ['తర్వాత ఏం చేయాలి:', ...steps, '', `వాట్సాప్ ఓపెన్ చేయండి: ${next.wa}`, ''] : []),
+        ...(next ? ['తర్వాత ఏం చేయాలి:', ...steps, '', ...(next.calendar ? [`టైమ్ ఎంచుకోండి: ${next.calendar}`, ''] : []), `వాట్సాప్ ఓపెన్ చేయండి: ${next.wa}`, ''] : []),
         'ఇది న్యూట్రిషన్, లైఫ్‌స్టైల్ ఎడ్యుకేషన్. మీ డాక్టర్‌తో కలిసి పని చేస్తాం. ఇది మెడికల్ డయాగ్నోసిస్ లేదా ట్రీట్‌మెంట్ కాదు.', '', 'డాక్టర్ రాగ దీప్తి టీమ్', 'For Her Wellbeing']
     : [`Hi ${order.name},`, '', `Thank you. We have received your payment of ${amountText} for "${order.planName}".`, `Payment ID: ${paymentId}`, '',
-        ...(next ? ['What happens next:', ...steps, '', `Open WhatsApp with your message ready: ${next.wa}`, ''] : []),
+        ...(next ? ['What happens next:', ...steps, '', ...(next.calendar ? [`Pick your time: ${next.calendar}`, ''] : []), `Open WhatsApp with your message ready: ${next.wa}`, ''] : []),
         'Refund rules are on our website under Refunds. For Her Wellbeing offers nutrition and lifestyle education alongside your doctor. It is not medical diagnosis or treatment.', '',
         "Warm regards,", "Dr Raga Deepthi's team", 'For Her Wellbeing'];
   return { to: order.email, subject: te ? `పేమెంట్ అందింది: ${planName} | For Her Wellbeing` : `Payment received: ${order.planName} | For Her Wellbeing`, text: text.join('\n') };
@@ -959,8 +1015,15 @@ async function markOrderPaid(orderId, paymentId, paidAmount) {
   if (!ownerMail.sent) console.warn('[payments] Owner payment email not sent:', ownerMail.reason);
   if (!customerMail.sent) console.warn('[payments] Customer receipt not sent:', customerMail.reason);
 
-  emit('order.paid', order);
-  zoho.syncPaidOrder(order, paymentId).catch((e) => console.warn('[zoho] Order sync failed:', e.message));
+  // Keep whether each email went, so the owner page can flag a receipt that never left.
+  const all = readOrders();
+  const saved = all.find((o) => o.id === orderId);
+  if (saved) { saved.mail = { owner: Boolean(ownerMail.sent), customer: Boolean(customerMail.sent) }; writeOrders(all); }
+
+  if (!order.test) {
+    emit('order.paid', order);
+    zoho.syncPaidOrder(order, paymentId).catch((e) => console.warn('[zoho] Order sync failed:', e.message));
+  }
 
   return { order, newlyPaid: true };
 }
@@ -988,7 +1051,7 @@ function abandonedCheckouts(sinceMs) {
   const latest = new Map();
   for (const o of orders) {
     const t = Date.parse(o.createdAt);
-    if (o.status !== 'created' || !o.phone || !(now - t <= sinceMs)) continue;
+    if (o.test || o.status !== 'created' || !o.phone || !(now - t <= sinceMs)) continue;
     const k = `${o.phone}|${o.planId}`;
     const cur = latest.get(k);
     if (!cur) latest.set(k, { ...o, tries: 1 });
@@ -1002,7 +1065,7 @@ function followUpLink(o) {
   const first = String(o.name || '').trim().split(/\s+/)[0] || '';
   const planName = (te && PLANS_TE[o.planId] && PLANS_TE[o.planId].name) || o.planName;
   const msg = te
-    ? `హాయ్ ${first}, For Her Wellbeing నుండి డాక్టర్ రాగ దీప్తి టీమ్. మీరు "${planName}" బుకింగ్ స్టార్ట్ చేశారు, కానీ పేమెంట్ పూర్తి కాలేదు. ఏదైనా హెల్ప్ కావాలా? లేదా ముందు ఏదైనా అడగాలనుకుంటున్నారా?`
+    ? `హాయ్ ${first}, For Her Wellbeing నుండి డాక్టర్ రాగ దీప్తి టీమ్. మీరు \"${planName}\" బుకింగ్ స్టార్ట్ చేశారు, కానీ పేమెంట్ కంప్లీట్ అవ్వలేదు. ఏదైనా హెల్ప్ కావాలా? లేదా ముందు ఏదైనా అడగాలనుకుంటున్నారా?`
     : `Hi ${first}, this is Dr Raga Deepthi's team at For Her Wellbeing. You started booking "${planName}" and the payment did not go through. Can we help, or would you like to ask something first?`;
   return `https://wa.me/${String(o.phone).replace(/\D/g, '')}?text=${encodeURIComponent(msg)}`;
 }
@@ -1062,13 +1125,13 @@ function careEmail(kind, o) {
   const sign = te ? ['', 'డాక్టర్ రాగ దీప్తి టీమ్', 'For Her Wellbeing'] : ['', "Dr Raga Deepthi's team", 'For Her Wellbeing'];
   const T = {
     unfinished: te
-      ? [`${first}, మీ బుకింగ్ ఇంకా ఓపెన్‌గానే ఉంది`, [`హాయ్ ${first},`, '', `మీరు "${plan}" బుకింగ్ స్టార్ట్ చేశారు, కానీ పూర్తి కాలేదు. ఇలా జరగడం మామూలే: మధ్యలో ఏదో పని వచ్చి ఉండొచ్చు, పేమెంట్ పేజీ సరిగ్గా పని చేయకపోయి ఉండొచ్చు, లేదా ఇంకొంచెం ఆలోచించాలనిపించి ఉండొచ్చు.`, '', `ఇంకా కావాలనుకుంటే, ఇక్కడ కంటిన్యూ చేయొచ్చు: ${resume}`, `ముందు ఏదైనా అడగాలనుకుంటే, ఈ ఈమెయిల్‌కి రిప్లై ఇవ్వండి లేదా వాట్సాప్‌లో మెసేజ్ చేయండి: ${wa}`, '', `ఇప్పుడు కుదరకపోతే ఏం పర్వాలేదు. ఫ్రీ 7 రోజుల రూట్ ప్లేట్ ఎప్పుడైనా స్టార్ట్ చేయొచ్చు: ${wa}?text=ROOT`, '', 'జాగ్రత్తగా ఉండండి,', ...sign.slice(1), '', 'మీరు బుకింగ్ స్టార్ట్ చేశారు కాబట్టే ఈ ఒక్క మెసేజ్. మళ్లీ మళ్లీ రాయం.']]
+      ? [`${first}, మీ బుకింగ్ ఇంకా ఓపెన్‌గానే ఉంది`, [`హాయ్ ${first},`, '', `మీరు \"${plan}\" బుకింగ్ స్టార్ట్ చేశారు, కానీ కంప్లీట్ అవ్వలేదు. ఇలా జరగడం కామన్: మధ్యలో ఏదో పని వచ్చి ఉండొచ్చు, పేమెంట్ పేజీ సరిగ్గా వర్క్ అవ్వకపోయి ఉండొచ్చు, లేదా ఇంకొంచెం ఆలోచించాలనిపించి ఉండొచ్చు.`, '', `ఇంకా కావాలనుకుంటే, ఇక్కడ కంటిన్యూ చేయొచ్చు: ${resume}`, `ముందు ఏదైనా అడగాలనుకుంటే, ఈ ఈమెయిల్‌కి రిప్లై ఇవ్వండి లేదా వాట్సాప్‌లో మెసేజ్ చేయండి: ${wa}`, '', `ఇప్పుడు కుదరకపోతే ఏం పర్వాలేదు. ఫ్రీ 7 రోజుల రూట్ ప్లేట్ ఎప్పుడైనా స్టార్ట్ చేయొచ్చు: ${wa}?text=ROOT`, '', 'టేక్ కేర్,', ...sign.slice(1), '', 'మీరు బుకింగ్ స్టార్ట్ చేశారు కాబట్టే ఈ ఒక్క మెసేజ్. మళ్లీ మళ్లీ రాయం.']]
       : [`${first}, your booking is still open`, [`Hi ${first},`, '', `You started booking "${plan}" with For Her Wellbeing and it did not go through. That happens: a call comes in, a payment page misbehaves, or you want to think it over.`, '', `If you would still like it, you can pick up here: ${resume}`, `If you have a question first, reply to this email or message us on WhatsApp: ${wa}`, '', `And if now is not the right time, that is completely fine. The free 7-day Root Plate is there whenever you want it: ${wa}?text=ROOT`, '', 'Take care,', ...sign.slice(1), '', 'You are getting this one note because you started a booking with us. We will not keep writing.']],
     care7: te
-      ? [`${first}, మూడు మార్పులు ఎలా సాగుతున్నాయి?`, [`హాయ్ ${first},`, '', 'మీ రూట్ ప్లేట్ రివ్యూ తీసుకుని ఒక వారం అయింది. ఆ మూడు మార్పులు ఎలా సాగుతున్నాయి?', '', 'ఏదైనా ఒకటి మీ రోజులో ఫిట్ అవ్వడం కష్టంగా ఉంటే, ఏది అని చెప్పండి. చిన్న అడ్జస్ట్‌మెంట్స్ మామూలే, మేం హెల్ప్ చేస్తాం. ఈ ఈమెయిల్‌కి రిప్లై ఇవ్వండి లేదా వాట్సాప్‌లో మెసేజ్ చేయండి.', '', 'మీ రివ్యూ ఇంకా మీకు అందకపోతే, వెంటనే చెప్పండి. ఈరోజే చూస్తాం.', 'డాక్టర్ దగ్గరికి వెళ్తుంటే, రివ్యూలో ఉన్న ప్రశ్నలు తీసుకెళ్లండి.', ...sign]]
+      ? [`${first}, మూడు చేంజెస్ ఎలా వెళ్తున్నాయి?`, [`హాయ్ ${first},`, '', 'మీ రూట్ ప్లేట్ రివ్యూ తీసుకుని ఒక వారం అయింది. ఆ మూడు చేంజెస్ ఎలా వెళ్తున్నాయి?', '', 'ఏదైనా ఒకటి మీ డైలీ రొటీన్‌లో ఫిట్ అవ్వడం కష్టంగా ఉంటే, ఏది అని చెప్పండి. చిన్న అడ్జస్ట్‌మెంట్స్ కామన్, మేం హెల్ప్ చేస్తాం. ఈ ఈమెయిల్‌కి రిప్లై ఇవ్వండి లేదా వాట్సాప్‌లో మెసేజ్ చేయండి.', '', 'మీ రివ్యూ ఇంకా మీకు అందకపోతే, వెంటనే చెప్పండి. ఈరోజే చూస్తాం.', 'డాక్టర్ దగ్గరికి వెళ్తుంటే, రివ్యూలో ఉన్న ప్రశ్నలు తీసుకెళ్లండి.', ...sign]]
       : [`How are the three changes going, ${first}?`, [`Hi ${first},`, '', 'It has been a week since your Root Plate Review. How are the three changes going?', '', 'If one of them is hard to fit into your day, tell us which one. Small adjustments are normal and we are glad to help: reply here or message us on WhatsApp.', '', 'If your review has not reached you yet, tell us right away and we will sort it out today.', "If you have a doctor's visit coming up, take the questions from your review with you.", ...sign]],
     credit21: te
-      ? ['మీ క్రెడిట్ గురించి చిన్న రిమైండర్', [`హాయ్ ${first},`, '', `ఎలాంటి ప్రెజర్ లేదు, చిన్న రిమైండర్ మాత్రమే. "${plan}" కోసం మీరు కట్టిన ${formatINR(o.amount)}, ${until} వరకు కన్సల్ట్ లేదా ది రూట్ కాజ్ 90కి అడ్జస్ట్ అవుతుంది.`, '', 'ఇప్పుడున్నది మీకు సరిపోతుంటే, ఏమీ చేయాల్సిన పని లేదు. ఇంకా ముందుకు వెళ్లాలనుకుంటే, రిప్లై ఇవ్వండి లేదా వాట్సాప్‌లో మెసేజ్ చేయండి. ఆప్షన్స్ వివరంగా చెప్తాం.', ...sign]]
+      ? ['మీ క్రెడిట్ గురించి చిన్న రిమైండర్', [`హాయ్ ${first},`, '', `ఎలాంటి ప్రెజర్ లేదు, చిన్న రిమైండర్ మాత్రమే. "${plan}" కోసం మీరు కట్టిన ${formatINR(o.amount)}, ${until} వరకు కన్సల్ట్ లేదా ది రూట్ కాజ్ 90కి అడ్జస్ట్ అవుతుంది.`, '', 'ఇప్పుడున్నది మీకు సరిపోతుంటే, ఏమీ చేయాల్సిన పని లేదు. ఇంకా ముందుకు వెళ్లాలనుకుంటే, రిప్లై ఇవ్వండి లేదా వాట్సాప్‌లో మెసేజ్ చేయండి. ఆప్షన్స్ డీటెయిల్‌గా చెప్తాం.', ...sign]]
       : ['A small reminder about your credit', [`Hi ${first},`, '', `No pressure, just a reminder. What you paid for "${plan}" (${formatINR(o.amount)}) counts towards a consult or The Root Cause 90 until ${until}.`, '', 'If you are happy where you are, you do not need to do anything. If you would like to go further, reply here or message us on WhatsApp and we will explain the options.', ...sign]],
   }[kind];
   return { subject: T[0], text: T[1].join('\n') };
@@ -1080,7 +1143,7 @@ async function runTimedEmails() {
   const unfinished = new Set(abandonedCheckouts(2 * DAY_MS).map((x) => x.id));
   const due = [];
   for (const o of orders) {
-    if (!o.email) continue;
+    if (!o.email || o.test) continue;
     const sent = o.auto || {};
     if (o.status === 'created' && unfinished.has(o.id) && !sent.unfinished && now - Date.parse(o.createdAt) >= 3 * 60 * 60 * 1000) due.push(['unfinished', o]);
     if (o.status !== 'paid' || !o.paidAt) continue;
@@ -1136,7 +1199,8 @@ app.post('/api/orders', async (req, res) => {
 
     const { planId, name, email, phone, verificationToken, website, lang, page, utm } = req.body || {};
     if (website) return res.status(400).json({ ok: false, error: 'Could not start the payment. Please try again.' }); // honeypot
-    const plan = typeof planId === 'string' && Object.hasOwn(PLANS, planId) ? PLANS[planId] : null;
+    const ownerTest = planId === 'owner-test' && isAdmin(req); // the Rs 1 check on the /owner page
+    const plan = ownerTest ? OWNER_TEST_PLAN : typeof planId === 'string' && Object.hasOwn(PLANS, planId) ? PLANS[planId] : null;
     if (!plan) return res.status(400).json({ ok: false, error: 'Unknown plan.' });
     if (!name || !email || !phone) {
       return res.status(400).json({ ok: false, error: 'Name, email and phone are required.' });
@@ -1191,9 +1255,10 @@ app.post('/api/orders', async (req, res) => {
       utm: clip(utm, 160),
       status: 'created',
       createdAt: new Date().toISOString(),
+      ...(ownerTest ? { test: true } : {}),
     });
     writeOrders(orders);
-    emit('checkout.started', { ...customer, planId, planName: plan.name, amount, lang, page, utm });
+    if (!ownerTest) emit('checkout.started', { ...customer, planId, planName: plan.name, amount, lang, page, utm });
 
     return res.json({
       ok: true,
@@ -1251,6 +1316,11 @@ app.post('/api/razorpay/webhook', async (req, res) => {
       const payment = req.body.payload && req.body.payload.payment && req.body.payload.payment.entity;
       if (payment && payment.order_id) {
         const marked = await markOrderPaid(payment.order_id, payment.id, payment.amount);
+        if (marked) { // note that Razorpay's own call arrived (the owner page's test reads this)
+          const all = readOrders();
+          const o = all.find((x) => x.id === payment.order_id);
+          if (o && !o.webhookAt) { o.webhookAt = new Date().toISOString(); writeOrders(all); }
+        }
         // Money arrived but the order is not in our file (data folder replaced, or an amount mismatch): tell the owner.
         if (!marked && process.env.NOTIFY_EMAIL) {
           await sendEmail({
@@ -1270,13 +1340,217 @@ app.post('/api/razorpay/webhook', async (req, res) => {
 });
 
 // Deploy check: shows what is switched on, never any secret values.
-app.get('/api/health', (req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  res.json({
+function healthNow() {
+  return {
     ok: true, payments: paymentsEnabled, webhook: Boolean(RAZORPAY_WEBHOOK_SECRET), email: Boolean(RESEND_API_KEY),
     emailFromSet: RESEND_FROM !== 'onboarding@resend.dev', notify: Boolean(process.env.NOTIFY_EMAIL), dataOutsideApp: !DATA_INSIDE_APP,
     emailOtp: REQUIRE_EMAIL_OTP, unfinishedAlert: ABANDON_ON, timedEmails: AUTO_EMAILS, hooks: HOOKS.length, pricing: afterRise() ? 'regular' : 'year-end', pages2027: fs.existsSync(SITE_2027_DIR), crm: Boolean(zoho.enabled),
+    emailFailures24h: mailFails.filter((t) => Date.now() - t < 24 * 60 * 60 * 1000).length, dailySummary: SUMMARY_ON && Boolean(process.env.NOTIFY_EMAIL) && !DATA_INSIDE_APP, ownerKey: Boolean(process.env.ADMIN_KEY), preview: Boolean(process.env.RENDER),
+  };
+}
+// Add ?strict=1 for an uptime monitor: it then answers 503 when payments or email are not set up, not only when the site is down.
+app.get('/api/health', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const h = healthNow();
+  res.status(req.query.strict && !(h.payments && h.email && h.emailFromSet) ? 503 : 200).json(h);
+});
+
+// --- Owner desk: one page for the phone (/owner) and a morning summary email ------------------------
+const SUMMARY_ON = !/^(off|0|false|no)$/i.test(process.env.DAILY_SUMMARY || '');
+const SUMMARY_HOUR = /^\d+$/.test(process.env.DAILY_SUMMARY_HOUR || '') ? Number(process.env.DAILY_SUMMARY_HOUR) : 8; // India time
+const STATE_FILE = path.join(DATA_DIR, 'state.json');
+const istDay = (t) => new Date((typeof t === 'number' ? t : Date.parse(t)) + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+const rowId = (kind, who, at) => `${kind}:${crypto.createHash('sha1').update(`${who}|${at}`).digest('hex').slice(0, 16)}`;
+function ownerSummary() {
+  const now = Date.now();
+  const today = istDay(now), yday = istDay(now - DAY_MS), weekAgo = now - 7 * DAY_MS;
+  const intake = readJson(INTAKE_FILE, []), checkins = readJson(CHECKIN_FILE, []), inquiries = readJson(INQUIRIES_FILE, []), leads = readJson(LEADS_FILE, []);
+  const orders = readOrders().filter((o) => !o.test);
+  const paid = orders.filter((o) => o.status === 'paid' && o.paidAt);
+  const ticks = readJson(STATE_FILE, {}).done || {};
+  const count = (pred) => ({
+    questions: intake.filter((x) => pred(x.submittedAt)).length + inquiries.filter((x) => pred(x.submittedAt)).length,
+    checkins: checkins.filter((x) => pred(x.submittedAt)).length,
+    guides: leads.filter((x) => pred(x.submittedAt)).length,
+    started: orders.filter((x) => pred(x.createdAt)).length,
+    paid: paid.filter((x) => pred(x.paidAt)).length,
+    revenue: paid.filter((x) => pred(x.paidAt)).reduce((sum, x) => sum + x.amount, 0),
   });
+  const wa = (phone) => { const d = String(phone || '').replace(/\D/g, ''); return d.length < 10 ? '' : `https://wa.me/${d.length === 10 ? '91' + d : d}`; };
+  const lang = (x) => (x === 'te' || /telugu/i.test(x || '') ? 'Telugu' : 'English');
+  const recent = (rows, max) => rows.filter((x) => Date.parse(x.at) > weekAgo).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, max);
+  const row = (kind, x) => { const id = rowId(kind, x.phone || x.email || x.name, x.at); return { id, done: Boolean(ticks[id]), wa: wa(x.phone), ...x }; };
+  return {
+    at: new Date(now).toISOString(),
+    today: count((t) => Boolean(t) && istDay(t) === today),
+    yesterday: count((t) => Boolean(t) && istDay(t) === yday),
+    week: count((t) => Boolean(t) && Date.parse(t) > weekAgo),
+    unfinished: abandonedCheckouts(7 * DAY_MS).map((o) => ({ ...row('unfinished', { at: o.createdAt, name: o.name, phone: o.phone, email: o.email, what: o.planName, amount: formatINR(o.amount), language: lang(o.lang), attempts: o.tries }), wa: followUpLink(o) })),
+    questions: recent([
+      ...intake.map((x) => ({ at: x.submittedAt, name: x.name, phone: x.phone, what: x.concern || '', detail: [x.ageBand, x.city].filter(Boolean).join(', '), language: lang(x.language), from: 'Ask us' })),
+      ...inquiries.map((x) => ({ at: x.submittedAt, name: x.name, phone: x.phone, email: x.email, what: x.interest || '', detail: clip(x.message, 400), language: '', from: 'Contact form' })),
+    ], 30).map((x) => row('question', x)),
+    checkins: recent(checkins.map((x) => ({ at: x.submittedAt, name: x.name, phone: x.phone, what: (x.concerns || []).join(', '), detail: [x.ageBand, x.city || x.country, x.goal].filter(Boolean).join(' · '), language: lang(x.language) })), 30).map((x) => row('checkin', x)),
+    guides: recent(leads.map((x) => ({ at: x.submittedAt, name: x.name, phone: x.phone, email: x.email, what: x.guide || 'Free guide', detail: '', language: '' })), 30).map((x) => row('guide', x)),
+    paid: recent(paid.map((o) => ({ at: o.paidAt, name: o.name, phone: o.phone, email: o.email, what: o.planName, amount: formatINR(o.amount), language: lang(o.lang), receipt: o.mail ? Boolean(o.mail.customer) : null, paymentId: o.paymentId })), 50).map((x) => row('paid', x)),
+    health: healthNow(),
+    settings: readSettings(),
+    showing: upcoming(),
+    ownerKeyShort: String(process.env.ADMIN_KEY || '').length < 16,
+  };
+}
+function summaryEmail(sum) {
+  const y = sum.yesterday, w = sum.week, dayAgo = Date.now() - DAY_MS;
+  const when = (t) => new Date(Date.parse(t)).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const lines = (rows) => (rows.length ? rows.slice(0, 10).map((x) => `- ${x.name}: ${x.what || '-'} (${when(x.at)})${x.wa ? '\n  ' + x.wa : ''}`) : ['- none']);
+  const open = sum.unfinished.filter((x) => !x.done);
+  const noReceipt = sum.paid.filter((x) => x.receipt === false);
+  const h = sum.health;
+  return {
+    subject: `FHW yesterday: ${y.paid} paid, ${y.questions} questions, ${open.length} to follow up`,
+    text: [
+      `Yesterday: ${y.questions} questions, ${y.checkins} check-ins, ${y.guides} free guides, ${y.started} bookings started, ${y.paid} paid (${formatINR(y.revenue)}).`,
+      `Last 7 days: ${w.questions} questions, ${w.checkins} check-ins, ${w.paid} paid (${formatINR(w.revenue)}).`,
+      '',
+      'Started a booking and did not pay (the link opens WhatsApp with a kind message ready):',
+      ...lines(open),
+      '',
+      'New questions since yesterday morning:',
+      ...lines(sum.questions.filter((q) => Date.parse(q.at) > dayAgo)),
+      '',
+      'Paid since yesterday morning:',
+      ...lines(sum.paid.filter((q) => Date.parse(q.at) > dayAgo)),
+      ...(noReceipt.length ? ['', 'CHECK: the receipt email did not go to these customers. Please message them:', ...lines(noReceipt)] : []),
+      '',
+      `Everything in one place: ${SITE_URL}/owner`,
+      `Site check: payments ${h.payments ? 'on' : 'OFF'}, email ${h.email && h.emailFromSet ? 'on' : 'NEEDS SETTING UP'}, CRM ${h.crm ? 'on' : 'off'}${h.emailFailures24h ? `, ${h.emailFailures24h} emails failed in the last day` : ''}.`,
+    ].join('\n'),
+  };
+}
+// Sent once a morning (India time). Needs the data folder outside the app: without it the "already sent today" note
+// is lost on every update, and the lists themselves would be incomplete.
+async function dailySummary() {
+  if (!SUMMARY_ON || !process.env.NOTIFY_EMAIL || DATA_INSIDE_APP) return;
+  const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+  const today = ist.toISOString().slice(0, 10);
+  if (ist.getUTCHours() < SUMMARY_HOUR) return;
+  if (readJson(STATE_FILE, {}).lastSummary === today) return;
+  writeJson(STATE_FILE, { ...readJson(STATE_FILE, {}), lastSummary: today }); // claim first, so two server processes cannot both send
+  const mail = await sendEmail({ to: process.env.NOTIFY_EMAIL, ...summaryEmail(ownerSummary()) });
+  if (!mail.sent) { const st = readJson(STATE_FILE, {}); if (st.lastSummary === today) { delete st.lastSummary; writeJson(STATE_FILE, st); } }
+}
+setInterval(() => dailySummary().catch((e) => console.warn('[summary] failed:', e.message)), 10 * 60 * 1000).unref();
+// Add ?as=email to read the morning email as it would be sent.
+app.get('/api/admin/summary', (req, res) => {
+  if (!isAdmin(req)) return res.status(404).send('Not found');
+  res.setHeader('Cache-Control', 'no-store');
+  const sum = ownerSummary();
+  if (req.query.as === 'email') { const m = summaryEmail(sum); return res.type('text/plain; charset=utf-8').send(`Subject: ${m.subject}\n\n${m.text}`); }
+  return res.json(sum);
+});
+// Tick a row off the follow-up lists (or untick it).
+app.post('/api/admin/done', (req, res) => {
+  if (!isAdmin(req)) return res.status(404).send('Not found');
+  const id = req.body && typeof req.body.id === 'string' && /^[a-z]+:[a-f0-9]{16}$/.test(req.body.id) ? req.body.id : '';
+  if (!id) return res.status(400).json({ ok: false });
+  const state = readJson(STATE_FILE, {});
+  const done = state.done || {};
+  if (req.body.done === false) delete done[id]; else done[id] = new Date().toISOString();
+  const cut = Date.now() - 90 * DAY_MS;
+  for (const k of Object.keys(done)) if (Date.parse(done[k]) < cut) delete done[k];
+  writeJson(STATE_FILE, { ...state, done });
+  return res.json({ ok: true });
+});
+// "Can the website send email?" One tap on the owner page.
+app.post('/api/admin/test-email', async (req, res) => {
+  if (!isAdmin(req)) return res.status(404).send('Not found');
+  const to = process.env.NOTIFY_EMAIL;
+  if (!to) return res.json({ ok: false, reason: 'NOTIFY_EMAIL is not set on the server, so there is no address to send to.' });
+  const mail = await sendEmail({ to, subject: 'FHW website: test email', text: ['This is a test from the owner page.', '', 'If you are reading it, the website can send email.', `Sender: ${RESEND_FROM}`, `Time: ${new Date().toISOString()}`].join('\n') });
+  return res.json({ ok: Boolean(mail.sent), to: to.replace(/^(.).*(@.*)$/, '$1***$2'), sender: RESEND_FROM, reason: mail.sent ? '' : String(mail.reason || '').slice(0, 300) });
+});
+// How one order stands (the Rs 1 test on the owner page watches this).
+app.get('/api/admin/order/:id', (req, res) => {
+  if (!isAdmin(req)) return res.status(404).send('Not found');
+  res.setHeader('Cache-Control', 'no-store');
+  const o = readOrders().find((x) => x.id === req.params.id);
+  if (!o) return res.status(404).json({ ok: false });
+  return res.json({ ok: true, status: o.status, paidAt: o.paidAt || null, webhookAt: o.webhookAt || null, mail: o.mail || null, test: Boolean(o.test) });
+});
+
+// --- Set from /owner, no rebuild needed: next class dates, next batch start, calendar link ------------
+const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
+const SETTING_RULES = {
+  masterclassEn: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, // India time, as the page's date-and-time box gives it
+  masterclassTe: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/,
+  batchStart: /^\d{4}-\d{2}-\d{2}$/,
+  calendarUrl: /^https:\/\/[^\s"'<>\\]{4,300}$/,
+};
+function readSettings() {
+  const s = readJson(SETTINGS_FILE, {});
+  return s && typeof s === 'object' && !Array.isArray(s) ? s : {};
+}
+const istMs = (v) => Date.parse(v.length === 10 ? `${v}T23:59:59+05:30` : `${v}:00+05:30`);
+// Only dates still ahead are given out, so an old date can never sit on the site.
+function upcoming() {
+  const s = readSettings(), out = {}, now = Date.now();
+  for (const k of ['masterclassEn', 'masterclassTe', 'batchStart']) {
+    if (typeof s[k] === 'string' && SETTING_RULES[k].test(s[k]) && istMs(s[k]) > now) out[k] = s[k].length === 10 ? s[k] : `${s[k]}:00+05:30`;
+  }
+  return out;
+}
+function calendarUrl() {
+  const u = readSettings().calendarUrl;
+  return typeof u === 'string' && SETTING_RULES.calendarUrl.test(u) ? u : '';
+}
+// "Sunday, 10 January, 7 pm India time" / the same in Telugu. A date without a time prints the day only.
+function whenText(v, te) {
+  const d = new Date(v);
+  const day = new Intl.DateTimeFormat(te ? 'te-IN' : 'en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long' }).format(d);
+  if (v.length === 10) return day;
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d);
+  const h = Number(parts.find((x) => x.type === 'hour').value), mm = parts.find((x) => x.type === 'minute').value, h12 = h % 12 || 12;
+  if (!te) return `${day}, ${h12}${mm === '00' ? '' : ':' + mm} ${h < 12 ? 'am' : 'pm'} India time`;
+  return `${day}, ${h < 12 ? 'ఉదయం' : h < 16 ? 'మధ్యాహ్నం' : h < 19 ? 'సాయంత్రం' : 'రాత్రి'} ${h12}:${mm} (ఇండియా టైమ్)`;
+}
+// "English batch: Sunday, 10 January, 7 pm India time. Telugu batch: ..." in the page's language; empty when no class is ahead.
+function classLine(te) {
+  const up = upcoming();
+  const bits = [
+    up.masterclassEn && (te ? 'ఇంగ్లీష్ బ్యాచ్: ' : 'English batch: ') + whenText(up.masterclassEn, te),
+    up.masterclassTe && (te ? 'తెలుగు బ్యాచ్: ' : 'Telugu batch: ') + whenText(up.masterclassTe, te),
+  ].filter(Boolean);
+  return bits.length ? bits.join('. ') + '.' : '';
+}
+// The same keys the pages' date slots read (see /api/schedule).
+function scheduleFromOwner() {
+  const up = upcoming(), out = {};
+  for (const te of [false, true]) {
+    const lang = te ? 'te' : 'en', classes = classLine(te);
+    if (classes) out[`masterclass_${lang}`] = classes;
+    if (up.batchStart) out[`batch_${lang}`] = whenText(up.batchStart, te);
+  }
+  return out;
+}
+app.post('/api/admin/settings', (req, res) => {
+  if (!isAdmin(req)) return res.status(404).send('Not found');
+  const b = req.body || {}, s = readSettings(), bad = [];
+  for (const [k, rule] of Object.entries(SETTING_RULES)) {
+    if (!(k in b)) continue;
+    const v = typeof b[k] === 'string' ? b[k].trim() : '';
+    if (!v) delete s[k];
+    else if (rule.test(v) && (k === 'calendarUrl' || Number.isFinite(istMs(v)))) s[k] = v;
+    else bad.push(k);
+  }
+  if (bad.length) return res.status(400).json({ ok: false, bad });
+  writeJson(SETTINGS_FILE, s);
+  return res.json({ ok: true, settings: s, showing: upcoming() });
+});
+// The page holds no data itself: it signs in and then reads the summary above.
+app.get('/owner', (req, res) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.setHeader('Cache-Control', 'no-store');
+  res.sendFile(path.join(__dirname, 'owner.html'));
 });
 
 // Anything else: a helpful page instead of a bare error.
