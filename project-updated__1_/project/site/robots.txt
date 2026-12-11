@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /preview-2027/
+Sitemap: https://www.forherwellbeing.com/sitemap.xml

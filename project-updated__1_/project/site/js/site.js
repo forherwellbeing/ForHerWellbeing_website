@@ -1,0 +1,222 @@
+/* For Her Wellbeing: menu, videos in view, share copy. No tracking here (fhw-track.js does that after consent). */
+/* Indian mobiles may be typed bare; numbers from abroad need a country code. Same rule as the server. */
+function fhwPhone(raw) {
+  const s = String(raw || '').trim(); let d = s.replace(/\D/g, '');
+  if (/^[6-9]\d{9}$/.test(d)) return '+91' + d;
+  if (/^(91|0)[6-9]\d{9}$/.test(d)) return '+91' + d.slice(-10);
+  if (s.startsWith('00')) d = d.slice(2);
+  if ((s.startsWith('+') || s.startsWith('00') || d.length >= 11) && d.length >= 8 && d.length <= 15) return '+' + d;
+  return null;
+}
+{
+  const menu = document.querySelector('.menu'), nav = document.getElementById('nav');
+  if (menu && nav) menu.addEventListener('click', () => {
+    const open = nav.classList.toggle('open');
+    menu.setAttribute('aria-expanded', open);
+  });
+
+  const vids = [...document.querySelectorAll('video[data-src]')];
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const vio = new IntersectionObserver(es => es.forEach(en => {
+    const v = en.target;
+    if (en.isIntersecting) { if (!v.src) v.src = v.dataset.src; if (!reduce) v.play().catch(() => {}); }
+    else v.pause();
+  }), { threshold: 0.4 });
+  vids.forEach(v => vio.observe(v));
+  document.querySelectorAll('.sound').forEach(b => b.addEventListener('click', () => {
+    const v = b.parentNode.querySelector('video'), turnOn = v.muted;
+    vids.forEach(o => { o.muted = true; });
+    document.querySelectorAll('.sound').forEach(x => { x.textContent = '🔈'; });
+    if (turnOn) { if (!v.src) v.src = v.dataset.src; v.muted = false; v.currentTime = 0; v.play().catch(() => {}); b.textContent = '🔊'; }
+  }));
+
+  document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', () => {
+    navigator.clipboard.writeText(b.dataset.url).then(() => { b.textContent = b.dataset.done; }).catch(() => {});
+  }));
+}
+
+/* "Ask us" assistant: details first, then guided answers. No free-text medical advice; anything open goes to the team on WhatsApp. */
+{
+  const dataEl = document.getElementById('botData'), panel = document.querySelector('.botp'), askBtn = document.querySelector('.ask');
+  if (dataEl && panel && askBtn) {
+    const B = JSON.parse(dataEl.textContent), body = panel.querySelector('.botbody');
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const WA = 'https://wa.me/918008383699?text=';
+    let me = null;
+    try { me = JSON.parse(localStorage.getItem('fhwIntake') || 'null'); } catch (_) {}
+    const opts = a => a.map((x, i) => `<option value="${i}">${esc(x)}</option>`).join('');
+    const summary = () => `Hi, I am ${me.name} (${me.city || '-'}, ${B.ages[me.age]}). Concern: ${B.concerns[me.concern]}. Language: ${B.langs[me.lang]}. My question: `;
+    function form() {
+      const direct = B.wa_direct ? `<a class="botwa" target="_blank" rel="noopener" href="${WA + encodeURIComponent('Hi, I have a question (from the ' + (B.wa_page || 'home') + ' page)')}">${esc(B.wa_direct)} →</a>` : '';
+      body.innerHTML = `<h2 id="botT">${esc(B.title)}</h2><p class="small">${esc(B.sub)}</p>${direct}
+<form class="botf" novalidate>
+<label>${esc(B.name)}<input name="name" autocomplete="name" required></label>
+<label>${esc(B.phone)}<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required></label>
+<div class="row"><label>${esc(B.age)}<select name="age" required><option value="" selected disabled hidden>...</option>${opts(B.ages)}</select></label><label>${esc(B.city)}<input name="city" autocomplete="address-level2"></label></div>
+<label>${esc(B.concern)}<select name="concern">${opts(B.concerns)}</select></label>
+<label>${esc(B.lang)}<select name="lang">${opts(B.langs)}</select></label>
+<input name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+<label class="chk"><input type="checkbox" name="consent"> <span>${esc(B.consent)} <a href="${esc(B.privacy)}">↗</a></span></label>
+<p class="err" role="alert" hidden>${esc(B.err)}</p><button class="btn" type="submit">${esc(B.go)}</button></form>`;
+      body.querySelector('form').addEventListener('submit', ev => {
+        ev.preventDefault();
+        const f = ev.target, phone = fhwPhone(f.phone.value);
+        if (!f.name.value.trim() || !phone || f.age.value === '' || !f.consent.checked) { f.querySelector('.err').hidden = false; return; }
+        if (f.website.value) return;
+        me = { name: f.name.value.trim().slice(0, 80), phone, age: +f.age.value, city: f.city.value.trim().slice(0, 60), concern: +f.concern.value, lang: +f.lang.value };
+        try { localStorage.setItem('fhwIntake', JSON.stringify(me)); } catch (_) {}
+        const q = new URLSearchParams(location.search);
+        fetch('/api/intake', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...me, ageBand: B.ages[me.age], concernText: B.concerns[me.concern], language: B.langs[me.lang], consent: true, page: location.pathname,
+            utm: { source: q.get('utm_source'), medium: q.get('utm_medium'), campaign: q.get('utm_campaign') } }) }).catch(() => {});
+        if (window.fhwTrack) fhwTrack('Lead', { content_name: 'intake' }); // never send the health concern to ad platforms
+        next();
+      });
+    }
+    function next() {
+      const first = me.name.split(' ')[0];
+      let note = '';
+      if (me.age === 0) note = `<p class="note">${esc(B.under18)}</p>`;
+      else if (me.concern === 3) note = `<p class="note">${esc(B.pregnancy)}</p>`;
+      const paths = me.age === 0 ? '' : B.paths.map(([l, h]) => `<a class="btn ghost" href="${esc(h)}">${esc(l)}</a>`).join('');
+      const faqs = B.faqs.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('');
+      body.innerHTML = `<h2 id="botT">${esc(B.hi.replace('{name}', first))}</h2>${note}<div class="paths">${paths}</div>
+<h3>${esc(B.faq_h)}</h3><div class="faq">${faqs}</div><p class="small">${esc(B.other)}</p>
+<a class="btn wa" target="_blank" rel="noopener" href="${WA + encodeURIComponent(summary())}">${esc(B.wa_btn)}</a>`;
+    }
+    const open = () => { panel.hidden = false; me ? next() : form(); (body.querySelector('input,a,button') || panel).focus(); };
+    const close = () => { panel.hidden = true; askBtn.focus(); };
+    askBtn.addEventListener('click', open);
+    document.querySelectorAll('.stickask').forEach(b => b.addEventListener('click', open));
+    panel.querySelector('.botx').addEventListener('click', close);
+    panel.addEventListener('click', ev => { if (ev.target === panel) close(); });
+    addEventListener('keydown', ev => { if (ev.key === 'Escape' && !panel.hidden) close(); });
+  }
+}
+
+/* Dates pushed from the CRM (POST /api/crm/webhook) appear in [data-sched] slots. */
+{
+  const slots = document.querySelectorAll('[data-sched]');
+  if (slots.length) fetch('/api/schedule').then(r => r.json()).then(d => {
+    const s = (d && d.schedule) || {};
+    slots.forEach(el => {
+      const k = el.dataset.sched, v = s[k + '_' + el.dataset.lang] || s[k];
+      if (v) { el.querySelector('span').textContent = v; el.hidden = false; }
+    });
+  }).catch(() => {});
+}
+
+/* scroll reveal */
+(function(){if(!("IntersectionObserver" in window))return;var els=document.querySelectorAll("main section h2, .tile, .sw, .flow li, .gift-row, .guide-grid, .tier, .card");
+var io=new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting){x.target.classList.add("in");io.unobserve(x.target)}})},{rootMargin:"0px 0px -8% 0px"});
+els.forEach(function(el){if(el.getBoundingClientRect().top>innerHeight){el.classList.add("rv");io.observe(el)}})})();
+
+/* scroll story: swap the sticky picture as each step enters */
+(function(){var st=document.querySelector(".story");if(!st||!("IntersectionObserver" in window))return;
+var steps=[].slice.call(st.querySelectorAll(".sstep")),imgs=st.querySelectorAll(".sframe img"),bar=st.querySelector(".sbar i");
+function show(i){steps.forEach(function(s,j){s.classList.toggle("on",j===i)});var k=steps[i].getAttribute("data-k");
+[].forEach.call(imgs,function(im){im.classList.toggle("on",im.getAttribute("data-k")===k)});if(bar)bar.style.width=((i+1)/steps.length*100)+"%"}
+var io=new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting)show(steps.indexOf(x.target))})},{rootMargin:"-45% 0px -45% 0px"});
+steps.forEach(function(s){io.observe(s)});show(0)})();
+/* phone booking bar: shows once the hero's own buttons scroll away; hides at the page's booking box, the check-in form and the footer */
+{
+  const bar = document.querySelector('.stick'), hero = document.querySelector('.hero .actions');
+  if (bar && hero && 'IntersectionObserver' in window) {
+    const seen = new Set();
+    const io = new IntersectionObserver(es => {
+      es.forEach(en => { if (en.isIntersecting) seen.add(en.target); else seen.delete(en.target); });
+      bar.hidden = seen.size > 0; document.body.classList.toggle('has-stick', !bar.hidden);
+      document.body.classList.toggle('hero-in', seen.has(hero)); // phones: the round chat button waits until the first buttons have scrolled away
+    });
+    [hero, document.getElementById('book'), document.querySelector('.cform'), document.querySelector('.foot')].filter(Boolean).forEach(el => io.observe(el));
+  }
+}
+
+/* testimonial videos: our play button first, the browser's controls after the tap */
+document.querySelectorAll('.tvframe').forEach(fr => {
+  const v = fr.querySelector('video'), b = fr.querySelector('.tvplay'); if (!v || !b) return;
+  v.controls = false; b.hidden = false;
+  b.addEventListener('click', () => { b.hidden = true; fr.classList.add('playing'); v.controls = true; v.play().catch(() => {}); });
+});
+
+/* health check-in: steps, checks, send to /api/checkin */
+{
+  const f = document.querySelector('.cform');
+  if (f) {
+    const steps = [...f.querySelectorAll('.cstep')], n = steps.length, err = f.querySelector('.err');
+    const back = f.querySelector('.cback'), next = f.querySelector('.cnext'), send = f.querySelector('.csend'), end = f.querySelector('.cend');
+    let i = 0;
+    const say = m => { err.textContent = m || ''; err.hidden = !m; };
+    const show = () => {
+      steps.forEach((st, j) => { st.hidden = j !== i; });
+      back.hidden = i === 0; next.hidden = i === n - 1; send.hidden = end.hidden = i !== n - 1;
+      f.querySelector('.cprog b').textContent = i + 1; f.querySelector('.cbar i').style.width = ((i + 1) / n * 100) + '%';
+      say(''); f.scrollIntoView({ block: 'start' });
+    };
+    next.addEventListener('click', () => { if (i === 0 && !f.querySelector('[name=ageBand]:checked')) return say(f.dataset.eAge); i++; show(); });
+    back.addEventListener('click', () => { i--; show(); });
+    f.addEventListener('submit', ev => {
+      ev.preventDefault();
+      const d = { consentCare: f.consentCare.checked, consentResearch: f.consentResearch.checked, website: f.website.value, page: location.pathname };
+      f.querySelectorAll('fieldset.fq').forEach(fs => {
+        const k = fs.querySelector('input').name, on = [...fs.querySelectorAll('input:checked')].map(x => x.value);
+        if (fs.dataset.kind === 'many') d[k] = on; else if (on[0]) d[k] = on[0];
+      });
+      f.querySelectorAll('.ftext input').forEach(x => { if (x.value.trim()) d[x.name] = x.value.trim(); });
+      if (!d.name || !fhwPhone(d.phone)) return say(f.dataset.eContact);
+      if (!d.consentCare) return say(f.dataset.eConsent);
+      const q = new URLSearchParams(location.search);
+      d.utm = [q.get('utm_source'), q.get('utm_medium'), q.get('utm_campaign')].filter(Boolean).join(' / ');
+      send.disabled = true;
+      fetch('/api/checkin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) }).then(r => r.json()).then(r => {
+        if (!r.ok) throw new Error(r.error || '');
+        const done = document.querySelector('.cdone'); f.hidden = true; done.hidden = false;
+        if (r.onSugarMedicine) done.querySelector('.csafe').hidden = false;
+        if (window.fhwTrack) fhwTrack('Lead', { content_name: 'checkin' }); // never the answers
+        done.scrollIntoView({ block: 'start' });
+      }).catch(e => { send.disabled = false; say((e && e.message && !/fetch/i.test(e.message) && e.message) || f.dataset.eSend); });
+    });
+  }
+}
+
+/* dots under rows that swipe sideways on phones, so it is clear there is more to the right */
+(function () {
+  var rows = [].slice.call(document.querySelectorAll('.swipe,.scards,.rgrid,.qgrid,.tvgrid,.cards.c2,.cards.c3,.ladder'));
+  var builders = rows.map(function (row) {
+    var dots = null, raf = 0;
+    function mark() {
+      raf = 0; if (!dots) return;
+      var kids = row.children, left = row.getBoundingClientRect().left, best = 0, gap = 1e9;
+      for (var i = 0; i < kids.length; i++) { var d = Math.abs(kids[i].getBoundingClientRect().left - left); if (d < gap) { gap = d; best = i; } }
+      if (row.scrollLeft + row.clientWidth >= row.scrollWidth - 4) best = kids.length - 1;
+      for (var k = 0; k < dots.children.length; k++) dots.children[k].className = k === best ? 'on' : '';
+    }
+    function build() {
+      var n = row.children.length, scrolls = row.scrollWidth > row.clientWidth + 8;
+      if (!scrolls || n < 2 || n > 12) { if (dots) { dots.remove(); dots = null; } return; }
+      if (!dots || dots.children.length !== n) {
+        if (dots) dots.remove();
+        dots = document.createElement('div'); dots.className = 'dots'; dots.setAttribute('aria-hidden', 'true');
+        for (var i = 0; i < n; i++) dots.appendChild(document.createElement('i'));
+        row.insertAdjacentElement('afterend', dots);
+      }
+      mark();
+    }
+    row.addEventListener('scroll', function () { if (!raf) raf = requestAnimationFrame(mark); }, { passive: true });
+    build();
+    return build;
+  });
+  var again = function () { builders.forEach(function (b) { b(); }); };
+  window.addEventListener('resize', again);
+  window.addEventListener('load', again);
+  document.addEventListener('toggle', again, true);
+})();
+
+/* prices behind a tap: one tap shows every price on the page, remembered for the visit. After that the chips are plain text for screen readers too. */
+(function(){var B=document.body;
+function open(track){B.classList.add("prices");[].forEach.call(document.querySelectorAll(".pz"),function(p){p.removeAttribute("aria-label");p.removeAttribute("role");p.removeAttribute("tabindex")});
+if(track&&window.fhwTrack)fhwTrack("PriceReveal",{})}
+try{if(sessionStorage.getItem("fhwPrices"))open(false)}catch(e){}
+function show(ev){var p=ev.target.closest&&ev.target.closest(".pz");if(!p||B.classList.contains("prices"))return;
+if(ev.type==="keydown"&&ev.key!=="Enter"&&ev.key!==" ")return;ev.preventDefault();ev.stopPropagation();open(true);try{sessionStorage.setItem("fhwPrices","1")}catch(e){}}
+document.addEventListener("click",show,true);document.addEventListener("keydown",show,true)})();
