@@ -122,4 +122,22 @@ async function syncIntake(it) {
   if (leadId) await addNote(leadId, 'Website assistant intake', `${it.concern} | ${it.language} | ${it.page}`);
 }
 
-module.exports = { syncInquiry, syncPaidOrder, syncIntake, enabled };
+// Called after the health check-in form (match on phone). The answers go into the lead's Description and a Note.
+async function syncCheckin(rec) {
+  if (!enabled) return;
+  const skip = new Set(['id', 'studyId', 'name', 'phone', 'email', 'city', 'consentCare', 'page', 'utm', 'policy']);
+  const lines = Object.entries(rec).filter(([k, v]) => !skip.has(k) && v !== '' && v != null && !(Array.isArray(v) && !v.length))
+    .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`);
+  const leadId = await upsertLead({
+    ...splitName(rec.name),
+    Phone: rec.phone,
+    ...(rec.email ? { Email: rec.email } : {}),
+    City: rec.city || undefined,
+    Country: rec.country || undefined,
+    Lead_Source: 'Website check-in',
+    Description: `Concerns: ${(rec.concerns || []).join(', ') || '-'}\nAge: ${rec.ageBand}\nLanguage: ${rec.language || '-'}\nResearch consent: ${rec.consentResearch ? 'yes' : 'no'}\nPage: ${rec.page || '-'}\nUTM: ${rec.utm || '-'}`,
+  }, ['Phone']);
+  if (leadId) await addNote(leadId, 'Health check-in answers', lines.join('\n'));
+}
+
+module.exports = { syncInquiry, syncPaidOrder, syncIntake, enabled, syncCheckin };

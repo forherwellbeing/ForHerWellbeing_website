@@ -23,23 +23,83 @@ if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 if (!fs.existsSync(INQUIRIES_FILE)) fs.writeFileSync(INQUIRIES_FILE, '[]', 'utf-8');
 if (!fs.existsSync(ORDERS_FILE)) fs.writeFileSync(ORDERS_FILE, '[]', 'utf-8');
 
+// A Git deploy can replace the app folder. Saved enquiries and orders must live outside it.
+const DATA_INSIDE_APP = !path.relative(ROOT_DIR, path.resolve(DATA_DIR)).startsWith('..');
+if (DATA_INSIDE_APP && process.env.NODE_ENV === 'production') {
+  console.warn('[data] DATA_DIR is inside the app folder. Set DATA_DIR to a folder outside it, or a redeploy can wipe saved enquiries and orders.');
+}
+
+// Reading: a damaged file must never take the checkout down. Keep a copy of it and start clean.
+function readJson(file, fallback) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf-8'));
+  } catch (e) {
+    if (e.code !== 'ENOENT') {
+      try { fs.copyFileSync(file, `${file}.damaged-${Date.now()}`); } catch (_) {}
+      console.error('[data] Could not read', path.basename(file), '-', e.message);
+    }
+    return fallback;
+  }
+}
+// Writing: write to a temp file, then swap, so a crash mid-write cannot leave half a file.
+function writeJson(file, data) {
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf-8');
+  fs.renameSync(tmp, file);
+}
+
+// Year-end prices run until 31 Dec 2026 (IST). From 1 Jan 2027 the regular prices (4x) are charged,
+// and the pages built for those prices (site-2027/) are served automatically.
+const PRICE_RISE_AT = Date.parse(process.env.PRICE_RISE_AT || '2027-01-01T00:00:00+05:30');
+const afterRise = () => Date.now() >= PRICE_RISE_AT;
+
+app.disable('x-powered-by');
+
 // rawBody is kept so Razorpay webhook signatures can be verified
 app.use(express.json({ verify: (req, res, buf) => { req.rawBody = buf; } }));
 app.use(express.urlencoded({ extended: true }));
 
 // The site is served straight from the project folder, so explicitly keep
 // server code, saved customer data and config files from being downloadable.
-const PRIVATE_PATHS = /^\/(data|server|node_modules|site)(\/|$)|^\/(package(-lock)?\.json|readme\.md|\.env.*|\.gitignore)$/i;
+const PRIVATE_PATHS = /^\/(data|server|node_modules|site|site-2027|tools)(\/|$)|^\/(package(-lock)?\.json|readme\.md|\.env.*|\.gitignore)$/i;
 app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (process.env.NODE_ENV === 'production') res.setHeader('Strict-Transport-Security', 'max-age=15552000');
   let p;
   try {
     p = decodeURIComponent(req.path);
   } catch (e) {
     return res.status(400).send('Bad request');
   }
-  p = p.replace(/\\/g, '/').replace(/\/+/g, '/');
+  // Only plain paths get through: "/./x", "/a/../x", backslashes and null bytes were a way around the
+  // private-path check below (the file server tidies such paths AFTER this check has looked at them).
+  if (/[\\\0]/.test(p) || p.split('/').some((seg) => seg === '.' || seg === '..')) return res.status(404).send('Not found');
+  if (/\/\//.test(p)) return res.redirect(301, p.replace(/\/+/g, '/') + req.url.slice(req.path.length));
   if (PRIVATE_PATHS.test(p)) return res.status(404).send('Not found');
+  // Optional: send every visitor to one host name (set CANONICAL_HOST only once the domain and SSL are live).
+  const canon = process.env.CANONICAL_HOST;
+  if (canon && req.hostname && req.hostname !== canon && /(^|\.)forherwellbeing\.com$/i.test(req.hostname)) {
+    return res.redirect(301, `https://${canon}${req.originalUrl}`);
+  }
   next();
+});
+
+// Old addresses (the earlier site, old programme pages, links in old posts) go to the page that replaced them.
+const MOVED = {
+  programs: 'programme.html', workshops: 'programme.html', courses: 'programme.html',
+  'womens-health': 'pcos.html', 'symptom-quiz': 'pcos.html',
+  ask: 'contact.html', corporate: 'contact.html', platform: 'about.html', results: 'about.html',
+  'women-abroad': 'abroad.html', 'free-guide': 'root-plate.html', shop: 'science.html#kitchen',
+};
+app.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  const m = /^\/(te\/)?([a-z0-9-]+?)(?:\.html)?\/?$/i.exec(req.path);
+  const to = m && Object.hasOwn(MOVED, m[2].toLowerCase()) ? MOVED[m[2].toLowerCase()] : null;
+  if (!to) return next();
+  res.redirect(301, `/${m[1] && !to.startsWith('science') ? 'te/' : ''}${to}` + req.url.slice(req.path.length).replace(/^(?!\?)/, ''));
 });
 
 // Serve the static site. The bilingual site (built by website-build/site-src/build.py) lives in /site
@@ -52,8 +112,19 @@ function cacheHeaders(res, filePath) {
   else if (['.woff2', '.mp4', '.jpg', '.jpeg', '.png', '.webp', '.svg'].includes(ext)) res.setHeader('Cache-Control', `public, max-age=${30 * DAY}`);
   else res.setHeader('Cache-Control', `public, max-age=${DAY}`); // css, js: short, as file names are not hashed
 }
-if (fs.existsSync(SITE_DIR)) app.use(express.static(SITE_DIR, { extensions: ['html'], setHeaders: cacheHeaders }));
-app.use(express.static(ROOT_DIR, { extensions: ['html'], setHeaders: cacheHeaders }));
+const SITE_2027_DIR = path.join(ROOT_DIR, 'site-2027'); // same pages with the regular prices (HTML only)
+const staticOpts = { extensions: ['html'], setHeaders: cacheHeaders };
+if (fs.existsSync(SITE_2027_DIR)) {
+  const pages2027 = express.static(SITE_2027_DIR, staticOpts);
+  app.use((req, res, next) => (afterRise() ? pages2027(req, res, next) : next()));
+  // Owner preview of the 1 Jan pages before the date: /preview-2027/
+  app.use('/preview-2027', (req, res, next) => { res.setHeader('X-Robots-Tag', 'noindex'); next(); }, pages2027, express.static(SITE_DIR, staticOpts));
+}
+if (fs.existsSync(SITE_DIR)) app.use(express.static(SITE_DIR, staticOpts));
+// From the old project root only these still resolve (links already sent out in emails and posts).
+// Everything else in the project folder is never served.
+const legacyFiles = express.static(ROOT_DIR, staticOpts);
+app.use((req, res, next) => (/^\/(guides\/|og-default\.jpg$|deepthi-portrait\.jpg$)/.test(req.path) ? legacyFiles(req, res, next) : next()));
 
 // --- Mail sending via Resend (HTTPS API — avoids SMTP ports being blocked) ---
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
@@ -115,11 +186,11 @@ async function sendNotificationEmail(inquiry) {
 }
 
 async function sendConfirmationEmail(inquiry) {
-  const subject = `We received your inquiry — ForHerWellbeing`;
+  const subject = `We received your message | For Her Wellbeing`;
   const text = [
     `Hi ${inquiry.name},`,
     '',
-    `Thank you for reaching out to ForHerWellbeing about "${inquiry.interest}". We've received your inquiry and typically respond within 24 hours.`,
+    `Thank you for reaching out to For Her Wellbeing about "${inquiry.interest}". We've received your inquiry and typically respond within 24 hours.`,
     '',
     'Here is a copy of what you submitted:',
     `Phone: ${inquiry.phone}`,
@@ -128,7 +199,7 @@ async function sendConfirmationEmail(inquiry) {
     "If it's urgent, you can also reach us directly on WhatsApp: https://wa.me/918008383699",
     '',
     'Warm regards,',
-    'ForHerWellbeing',
+    'For Her Wellbeing',
   ].join('\n');
 
   return sendEmail({ to: inquiry.email, subject, text });
@@ -139,7 +210,7 @@ async function sendConfirmationEmail(inquiry) {
 // Simple in-memory rate limiting per IP (basic abuse protection)
 const submissionLog = new Map();
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
-const RATE_LIMIT_MAX = 5;
+const RATE_LIMIT_MAX = 30; // per IP per minute. Many women can share one IP (a clinic or office Wi-Fi, a mobile carrier).
 
 function isRateLimited(ip) {
   const now = Date.now();
@@ -217,7 +288,7 @@ function checkVerificationToken(email, token) {
 // Step 1: email a code to the address the visitor typed in
 app.post('/api/verify-email/send', async (req, res) => {
   try {
-    if (windowLimited(verifyIpLog, req.ip, 10 * 60 * 1000, 10)) {
+    if (windowLimited(verifyIpLog, req.ip, 10 * 60 * 1000, 60)) {
       return res.status(429).json({ ok: false, error: 'Too many attempts. Please try again in a few minutes.' });
     }
 
@@ -240,7 +311,7 @@ app.post('/api/verify-email/send', async (req, res) => {
     const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
     const mail = await sendEmail({
       to: email,
-      subject: `Your ForHerWellbeing verification code: ${code}`,
+      subject: `Your For Her Wellbeing verification code: ${code}`,
       text: [
         'Hi,',
         '',
@@ -249,7 +320,7 @@ app.post('/api/verify-email/send', async (req, res) => {
         'It expires in 10 minutes. Enter it on the contact form to confirm this is your email address.',
         "If you didn't request this, you can safely ignore this email.",
         '',
-        'ForHerWellbeing',
+        'For Her Wellbeing',
       ].join('\n'),
     });
 
@@ -278,7 +349,7 @@ app.post('/api/verify-email/send', async (req, res) => {
 // Step 2: visitor types the code; a correct one is swapped for a single-use token
 app.post('/api/verify-email/check', (req, res) => {
   try {
-    if (windowLimited(verifyIpLog, req.ip, 10 * 60 * 1000, 30)) {
+    if (windowLimited(verifyIpLog, req.ip, 10 * 60 * 1000, 180)) {
       return res.status(429).json({ ok: false, error: 'Too many attempts. Please try again in a few minutes.' });
     }
 
@@ -359,9 +430,9 @@ app.post('/api/contact', async (req, res) => {
     };
 
     // Persist to local JSON file
-    const existing = JSON.parse(fs.readFileSync(INQUIRIES_FILE, 'utf-8'));
+    const existing = readJson(INQUIRIES_FILE, []);
     existing.push(inquiry);
-    fs.writeFileSync(INQUIRIES_FILE, JSON.stringify(existing, null, 2), 'utf-8');
+    writeJson(INQUIRIES_FILE, existing);
 
     // Fire off email notifications (does not block success response on failure)
     const [ownerMail, userMail] = await Promise.all([
@@ -411,16 +482,16 @@ app.post('/api/lead', async (req, res) => {
       consentAt: new Date().toISOString(),
       submittedAt: new Date().toISOString(),
     };
-    const all = JSON.parse(fs.readFileSync(LEADS_FILE, 'utf-8'));
+    const all = readJson(LEADS_FILE, []);
     all.push(lead);
-    fs.writeFileSync(LEADS_FILE, JSON.stringify(all, null, 2), 'utf-8');
+    writeJson(LEADS_FILE, all);
     const site = (req.headers['x-forwarded-proto'] || 'https') + '://' + req.get('host');
     const link = site + g.path;
     Promise.all([
       process.env.NOTIFY_EMAIL ? sendEmail({ to: process.env.NOTIFY_EMAIL, subject: `Guide download: ${lead.name}`, replyTo: lead.email,
         text: `Name: ${lead.name}\nEmail: ${lead.email}\nWhatsApp: ${lead.phone || '-'}\nGuide: ${lead.guide}\nTime: ${lead.submittedAt}` }) : null,
-      sendEmail({ to: lead.email, subject: `Your ${g.name} from ForHerWellbeing`,
-        text: `Hi ${lead.name},\n\nThank you for your interest. Here is your guide:\n${link}\n(PDF: ${link}pcos-starter-guide.pdf)\n\nIf you would like help applying it, message us on WhatsApp at +91 8008383699 or book a 45-minute call: ${site}/contact.html\n\nForHerWellbeing\nNutrition and lifestyle coaching. Not a substitute for medical diagnosis or treatment.` }),
+      sendEmail({ to: lead.email, subject: `Your ${g.name} from For Her Wellbeing`,
+        text: `Hi ${lead.name},\n\nThank you for your interest. Here is your guide:\n${link}\n(PDF: ${link}pcos-starter-guide.pdf)\n\nIf you would like help applying it, message us on WhatsApp at +91 8008383699 or book a 45-minute call: ${site}/contact.html\n\nFor Her Wellbeing\nNutrition and lifestyle coaching. Not a substitute for medical diagnosis or treatment.` }),
     ]).catch((e) => console.warn('[lead] email failed:', e.message));
     zoho.syncInquiry({ name: lead.name, email: lead.email, phone: lead.phone, interest: 'Free guide: ' + lead.guide, message: '', submittedAt: lead.submittedAt })
       .catch((e) => console.warn('[zoho] Lead sync failed:', e.message));
@@ -434,33 +505,52 @@ app.post('/api/lead', async (req, res) => {
 // --- "Ask us" assistant intake --------------------------------------------
 // Details first (the site asks before giving any guidance). Health concern is stored here and in
 // Zoho only, never sent to ad platforms. Kept 12 months (see privacy policy).
+// Indian mobiles may be typed bare (98xxxxxxxx). Numbers from abroad need their country code (+44..., 0044..., 1415...).
+function normalisePhone(raw) {
+  const s = String(raw || '').trim();
+  let d = s.replace(/\D/g, '');
+  if (/^[6-9]\d{9}$/.test(d)) return '+91' + d;
+  if (/^(91|0)[6-9]\d{9}$/.test(d)) return '+91' + d.slice(-10);
+  if (s.startsWith('00')) d = d.slice(2);
+  if ((s.startsWith('+') || s.startsWith('00') || d.length >= 11) && d.length >= 8 && d.length <= 15) return '+' + d;
+  return null;
+}
 const INTAKE_FILE = path.join(DATA_DIR, 'intake.json');
 if (!fs.existsSync(INTAKE_FILE)) fs.writeFileSync(INTAKE_FILE, '[]', 'utf-8');
 const clip = (v, n) => (v == null ? '' : String(v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n));
+
+function pruneIntake() {
+  const all = readJson(INTAKE_FILE, []);
+  const cut = Date.now() - 365 * 24 * 60 * 60 * 1000;
+  const keep = all.filter((x) => !x.submittedAt || Date.parse(x.submittedAt) > cut);
+  if (keep.length !== all.length) writeJson(INTAKE_FILE, keep);
+}
+pruneIntake();
+setInterval(pruneIntake, 24 * 60 * 60 * 1000).unref();
 
 app.post('/api/intake', (req, res) => {
   try {
     if (isRateLimited(req.ip)) return res.status(429).json({ ok: false, error: 'Too many requests. Please try again in a minute.' });
     const b = req.body || {};
     if (b.website) return res.json({ ok: true }); // honeypot
-    const phone = String(b.phone || '').replace(/\D/g, '').slice(-10);
+    const phone = normalisePhone(b.phone);
     const name = clip(b.name, 80);
-    if (!name || !/^[6-9]\d{9}$/.test(phone)) return res.status(400).json({ ok: false, error: 'Please add your name and a 10-digit WhatsApp number.' });
+    if (!name || !phone) return res.status(400).json({ ok: false, error: 'Please add your name and WhatsApp number. Outside India, include your country code.' });
     if (b.consent !== true) return res.status(400).json({ ok: false, error: 'Please tick the consent box.' });
     const u = b.utm && typeof b.utm === 'object' ? b.utm : {};
     const it = {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
-      name, phone: '+91' + phone,
+      name, phone,
       ageBand: clip(b.ageBand, 40), city: clip(b.city, 60), concern: clip(b.concernText, 80), language: clip(b.language, 20),
       page: clip(b.page, 120), utm: [u.source, u.medium, u.campaign].filter(Boolean).map((x) => clip(x, 60)).join(' / '),
       consentAt: new Date().toISOString(), submittedAt: new Date().toISOString(),
     };
-    const all = JSON.parse(fs.readFileSync(INTAKE_FILE, 'utf-8'));
+    const all = readJson(INTAKE_FILE, []);
     all.push(it);
-    fs.writeFileSync(INTAKE_FILE, JSON.stringify(all, null, 2), 'utf-8');
+    writeJson(INTAKE_FILE, all);
     if (process.env.NOTIFY_EMAIL) {
       sendEmail({ to: process.env.NOTIFY_EMAIL, subject: `Website assistant: ${it.name} (${it.concern})`,
-        text: `Name: ${it.name}\nWhatsApp: ${it.phone}\nAge: ${it.ageBand}\nCity: ${it.city || '-'}\nConcern: ${it.concern}\nLanguage: ${it.language}\nPage: ${it.page}\nUTM: ${it.utm || '-'}\nTime: ${it.submittedAt}\n\nReply on WhatsApp: https://wa.me/91${phone}` })
+        text: `Name: ${it.name}\nWhatsApp: ${it.phone}\nAge: ${it.ageBand}\nCity: ${it.city || '-'}\nConcern: ${it.concern}\nLanguage: ${it.language}\nPage: ${it.page}\nUTM: ${it.utm || '-'}\nTime: ${it.submittedAt}\n\nReply on WhatsApp: https://wa.me/${phone.slice(1)}` })
         .catch((e) => console.warn('[intake] email failed:', e.message));
     }
     zoho.syncIntake(it).catch((e) => console.warn('[zoho] Intake sync failed:', e.message));
@@ -471,12 +561,134 @@ app.post('/api/intake', (req, res) => {
   }
 });
 
+// --- Health check-in: the data engine ---------------------------------------
+// One short structured form (site page /check-in.html). What happens to an entry:
+//   1. Care copy: identity + answers -> checkins.json (kept 12 months) and the CRM lead, for the care team only.
+//   2. Research copy: ONLY if she ticks the separate research box. No name, phone, email, city or free text;
+//      a random study ID; month not date. -> research.json. Policy: /data-research.html
+// Nothing here is ever sent to an advertising platform.
+const CHECKIN_FILE = path.join(DATA_DIR, 'checkins.json');
+const RESEARCH_FILE = path.join(DATA_DIR, 'research.json');
+const DATA_POLICY_VERSION = '2026-12-11';
+const CHECKIN_ONE = ['ageBand', 'country', 'cycle', 'foodPattern', 'firstMeal', 'dinnerTime', 'sleepHours', 'activeDays', 'energy4pm', 'cravings', 'stress', 'language'];
+const CHECKIN_MANY = ['concerns', 'diagnoses', 'medicines', 'tried'];
+const CHECKIN_NUM = { waistCm: [40, 200], heightCm: [120, 210], weightKg: [30, 250] };
+
+function cleanAnswers(b) {
+  const a = {};
+  for (const k of CHECKIN_ONE) if (b[k] != null && b[k] !== '') a[k] = clip(b[k], 60);
+  for (const k of CHECKIN_MANY) if (Array.isArray(b[k])) a[k] = b[k].slice(0, 12).map((x) => clip(x, 60)).filter(Boolean);
+  for (const [k, [lo, hi]] of Object.entries(CHECKIN_NUM)) {
+    const n = Number(b[k]);
+    if (b[k] !== '' && b[k] != null && Number.isFinite(n) && n >= lo && n <= hi) a[k] = Math.round(n * 10) / 10;
+  }
+  return a;
+}
+
+app.post('/api/checkin', (req, res) => {
+  try {
+    if (isRateLimited(req.ip)) return res.status(429).json({ ok: false, error: 'Too many requests. Please try again in a minute.' });
+    const b = req.body || {};
+    if (b.website) return res.json({ ok: true }); // honeypot
+    const name = clip(b.name, 80);
+    const phone = normalisePhone(b.phone);
+    if (!name || !phone) return res.status(400).json({ ok: false, error: 'Please add your name and WhatsApp number. Outside India, include your country code.' });
+    if (b.consentCare !== true) return res.status(400).json({ ok: false, error: 'Please tick the first consent box so we can use your answers to guide you.' });
+    const answers = cleanAnswers(b);
+    if (!answers.ageBand) return res.status(400).json({ ok: false, error: 'Please choose your age group.' });
+    const research = b.consentResearch === true;
+    const now = new Date().toISOString();
+    const rec = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+      studyId: research ? 'S' + crypto.randomBytes(6).toString('hex') : null,
+      name, phone, email: EMAIL_PATTERN.test(String(b.email || '')) ? clip(b.email, 200) : '',
+      city: clip(b.city, 60), goal: clip(b.goal, 300), ...answers,
+      consentCare: true, consentResearch: research, consentAt: now, policy: DATA_POLICY_VERSION,
+      page: clip(b.page, 120), utm: clip(b.utm, 160), submittedAt: now,
+    };
+    const all = readJson(CHECKIN_FILE, []);
+    all.push(rec);
+    writeJson(CHECKIN_FILE, all);
+    if (research) {
+      const rows = readJson(RESEARCH_FILE, []);
+      rows.push({ studyId: rec.studyId, month: now.slice(0, 7), ...answers, policy: DATA_POLICY_VERSION });
+      writeJson(RESEARCH_FILE, rows);
+    }
+    if (process.env.NOTIFY_EMAIL) {
+      sendEmail({ to: process.env.NOTIFY_EMAIL, subject: `Health check-in: ${rec.name}`,
+        text: `Name: ${rec.name}\nWhatsApp: ${rec.phone}\nAge: ${rec.ageBand}\nConcerns: ${(rec.concerns || []).join(', ') || '-'}\nLanguage: ${rec.language || '-'}\nResearch consent: ${research ? 'yes' : 'no'}\n\nFull answers are in the CRM lead (or the owner export). Reply on WhatsApp: https://wa.me/${rec.phone.slice(1)}` })
+        .catch((e) => console.warn('[checkin] email failed:', e.message));
+    }
+    if (zoho.syncCheckin) zoho.syncCheckin(rec).catch((e) => console.warn('[zoho] Check-in sync failed:', e.message));
+    const onSugarMedicine = (rec.medicines || []).some((m) => /insulin|diabetes/i.test(m));
+    return res.json({ ok: true, onSugarMedicine });
+  } catch (err) {
+    console.error('[checkin] Unexpected error:', err);
+    return res.status(500).json({ ok: false, error: 'Something went wrong. Please try again.' });
+  }
+});
+
+// Check-ins are kept 12 months like other enquiries (the research copy carries no identity and stays).
+function pruneCheckins() {
+  const all = readJson(CHECKIN_FILE, []);
+  const cut = Date.now() - 365 * 24 * 60 * 60 * 1000;
+  const keep = all.filter((x) => !x.submittedAt || Date.parse(x.submittedAt) > cut);
+  if (keep.length !== all.length) writeJson(CHECKIN_FILE, keep);
+}
+pruneCheckins();
+setInterval(pruneCheckins, 24 * 60 * 60 * 1000).unref();
+
+// --- Owner tools (need the ADMIN_KEY env var, sent as an "x-admin-key" header) ---
+function isAdmin(req) {
+  const adminKey = process.env.ADMIN_KEY;
+  const supplied = req.get('x-admin-key');
+  return Boolean(adminKey && supplied && safeEqual(supplied, adminKey));
+}
+const EXPORTS = { checkins: () => CHECKIN_FILE, research: () => RESEARCH_FILE, intake: () => INTAKE_FILE, inquiries: () => INQUIRIES_FILE, leads: () => LEADS_FILE, orders: () => ORDERS_FILE };
+const csvCell = (v) => {
+  const t = Array.isArray(v) ? v.join('; ') : v == null ? '' : String(v);
+  return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? '"' + (/^[=+\-@]/.test(t) ? "'" : '') + t.replace(/"/g, '""') + '"' : t;
+};
+// CSV download of any saved list, ready to import into a CRM or open in a spreadsheet.
+app.get('/api/admin/export/:name', (req, res) => {
+  if (!isAdmin(req) || !Object.hasOwn(EXPORTS, req.params.name)) return res.status(404).send('Not found');
+  const rows = readJson(EXPORTS[req.params.name](), []);
+  const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))];
+  const csv = [cols.join(','), ...rows.map((r) => cols.map((c) => csvCell(r[c])).join(','))].join('\n');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="fhw-${req.params.name}-${new Date().toISOString().slice(0, 10)}.csv"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send('﻿' + csv);
+});
+// "Delete my data": removes a person from every saved list and her research copy.
+// Paid orders stay (payment records must be kept by law). Remove her from the CRM by hand as well.
+app.post('/api/admin/erase', (req, res) => {
+  if (!isAdmin(req)) return res.status(404).send('Not found');
+  const phone = normalisePhone(req.body && req.body.phone);
+  const email = normalizeEmail(req.body && req.body.email);
+  if (!phone && !email) return res.status(400).json({ ok: false, error: 'Send a phone or an email.' });
+  const hit = (r) => (phone && r.phone === phone) || (email && normalizeEmail(r.email) === email);
+  const removed = {};
+  const studyIds = readJson(CHECKIN_FILE, []).filter(hit).map((r) => r.studyId).filter(Boolean);
+  for (const [name, file] of [['checkins', CHECKIN_FILE], ['intake', INTAKE_FILE], ['inquiries', INQUIRIES_FILE], ['leads', LEADS_FILE]]) {
+    const rows = readJson(file, []);
+    const keep = rows.filter((r) => !hit(r));
+    removed[name] = rows.length - keep.length;
+    if (removed[name]) writeJson(file, keep);
+  }
+  const research = readJson(RESEARCH_FILE, []);
+  const keepR = research.filter((r) => !studyIds.includes(r.studyId));
+  removed.research = research.length - keepR.length;
+  if (removed.research) writeJson(RESEARCH_FILE, keepR);
+  return res.json({ ok: true, removed, note: 'Paid orders are kept as payment records. Remove the lead from the CRM by hand.' });
+});
+
 // --- CRM -> website: schedule pushed from Zoho ------------------------------
 // Zoho CRM workflow (or Deepthi's team by hand) POSTs the next masterclass / batch dates here;
 // the site shows them on the masterclass and programme pages. Protected by CRM_WEBHOOK_SECRET.
 const SCHEDULE_FILE = path.join(DATA_DIR, 'schedule.json');
 const SCHEDULE_KEYS = ['masterclass_en', 'masterclass_te', 'batch_en', 'batch_te', 'telugu_group'];
-const readSchedule = () => { try { return JSON.parse(fs.readFileSync(SCHEDULE_FILE, 'utf-8')); } catch (e) { return {}; } };
+const readSchedule = () => readJson(SCHEDULE_FILE, {});
 
 app.post('/api/crm/webhook', (req, res) => {
   const secret = process.env.CRM_WEBHOOK_SECRET;
@@ -489,7 +701,7 @@ app.post('/api/crm/webhook', (req, res) => {
     else if (b[k] != null) sched[k] = clip(b[k], 120); // free text, e.g. "Sunday 4 January, 11 am IST"
   }
   sched.updatedAt = new Date().toISOString();
-  fs.writeFileSync(SCHEDULE_FILE, JSON.stringify(sched, null, 2), 'utf-8');
+  writeJson(SCHEDULE_FILE, sched);
   return res.json({ ok: true, schedule: sched });
 });
 
@@ -506,8 +718,7 @@ app.get('/api/inquiries', (req, res) => {
   if (!adminKey || !supplied || !safeEqual(supplied, adminKey)) {
     return res.status(404).send('Not found');
   }
-  const existing = JSON.parse(fs.readFileSync(INQUIRIES_FILE, 'utf-8'));
-  res.json(existing);
+  res.json(readJson(INQUIRIES_FILE, []));
 });
 
 // --- Payments (Razorpay) -------------------------------------------------
@@ -531,28 +742,31 @@ const PLANS = {
     amount: 99,
     summary: '60-minute live online masterclass with Dr Raga Deepthi (English or Telugu batch)',
     note: 'We send the Zoom link and reminders on WhatsApp. Tell us your language after paying.',
+    assure: 'Full refund if you ask before the class starts.',
   },
   'root-plate-review': {
     name: 'Root Plate Review',
     amount: 499,
     summary: 'Written review of one day of your meals and your reports, on WhatsApp within 72 hours',
     note: 'Credited to a consult or The Root Cause 90 if you book within 30 days.',
+    assure: 'Full refund if you ask before you send your photos and reports.',
   },
   consult: {
     name: '45-minute consult',
     amount: 1000,
     summary: 'One-to-one video call with Dr Raga Deepthi, in English or Telugu',
     note: 'Credited if you join The Root Cause 90.',
+    assure: 'Full refund or a new time if you cancel at least 24 hours before.',
   },
   'root-cause-90': {
     name: 'The Root Cause 90',
     amount: 15000,
     summary: '90-day online PCOS programme: assessment, Root Plate plan, 12 weekly check-ins, tracker',
     note: 'We confirm your batch start date on WhatsApp after payment.',
+    assure: 'Full refund if you cancel before your assessment call.',
   },
 };
-// Year-end prices run until 31 Dec 2026 (IST). From 1 Jan 2027 the regular prices (4x) are charged.
-const PRICE_RISE_AT = Date.parse('2027-01-01T00:00:00+05:30');
+// Regular prices are charged from PRICE_RISE_AT (set near the top of this file).
 const REGULAR_AMOUNTS = { masterclass: 396, 'root-plate-review': 1996, consult: 4000, 'root-cause-90': 60000 };
 for (const [id, plan] of Object.entries(PLANS)) {
   const yearEnd = plan.amount;
@@ -582,6 +796,65 @@ const PLANS_TE = {
     "note": "పేమెంట్ తర్వాత మీ బ్యాచ్ స్టార్ట్ డేట్ వాట్సాప్‌లో కన్ఫర్మ్ చేస్తాం."
   }
 };
+Object.assign(PLANS_TE.masterclass, { assure: 'క్లాస్ స్టార్ట్ అయ్యే ముందు అడిగితే ఫుల్ రీఫండ్.' });
+Object.assign(PLANS_TE['root-plate-review'], { assure: 'మీ ఫోటోలు, రిపోర్ట్స్ పంపే ముందు అడిగితే ఫుల్ రీఫండ్.' });
+Object.assign(PLANS_TE.consult, { assure: 'కనీసం ఇరవై నాలుగు గంటల ముందు క్యాన్సిల్ చేస్తే ఫుల్ రీఫండ్ లేదా కొత్త టైమ్.' });
+Object.assign(PLANS_TE['root-cause-90'], { assure: 'అసెస్‌మెంట్ కాల్ ముందు క్యాన్సిల్ చేస్తే ఫుల్ రీఫండ్.' });
+
+// An emailed code before paying loses buyers on phones, so it is off unless CHECKOUT_EMAIL_OTP=on.
+const REQUIRE_EMAIL_OTP = /‌(on|1|true|yes)$/i.test(process.env.CHECKOUT_EMAIL_OTP || '');
+
+// What the customer does right after paying, by plan: shown on the thank-you screen and in the receipt.
+// {pid} becomes the payment ID. Telugu is DRAFT until Deepthi reviews it.
+const WA_NUMBER = '918008383699';
+const NEXT = {
+  'root-plate-review': {
+    en: { steps: ['Send photos of one ordinary day of meals and your latest reports on WhatsApp. The button below opens the chat with your message ready.', 'Your written review arrives on WhatsApp within 72 hours of your photos and reports.', 'If you book a consult or join The Root Cause 90 within 30 days, this payment is credited.'],
+      wa: 'Hi, I have paid for the Root Plate Review. Payment ID: {pid}. Here are my meal photos and reports.', btn: 'Send my photos on WhatsApp' },
+    te: { steps: ['మీ ఒక రోజు మీల్స్ ఫోటోలు, లేటెస్ట్ రిపోర్ట్స్ వాట్సాప్‌లో పంపండి. కింద బటన్ నొక్కితే మెసేజ్ రెడీగా ఉన్న చాట్ ఓపెన్ అవుతుంది.', 'మీ ఫోటోలు, రిపోర్ట్స్ అందిన డెబ్భై రెండు గంటల్లో మీ రివ్యూ వాట్సాప్‌లో వస్తుంది.', 'ముప్పై రోజుల్లో కన్సల్ట్ లేదా ది రూట్ కాజ్ నైంటీ తీసుకుంటే ఈ పేమెంట్ అడ్జస్ట్ అవుతుంది.'],
+      wa: 'హాయ్, నేను రూట్ ప్లేట్ రివ్యూకి పే చేశాను. పేమెంట్ ఐడీ: {pid}. నా మీల్స్ ఫోటోలు, రిపోర్ట్స్ ఇవిగో.', btn: 'వాట్సాప్‌లో ఫోటోలు పంపండి' },
+  },
+  consult: {
+    en: { steps: ['Message us on WhatsApp to choose a time that suits you. The button below opens the chat.', 'Keep your recent reports ready for the call. If you have none, the call still works.', 'If you join The Root Cause 90 afterwards, this fee is credited.'],
+      wa: 'Hi, I have paid for a 45-minute consult. Payment ID: {pid}. These times suit me:', btn: 'Choose my time on WhatsApp' },
+    te: { steps: ['మీకు సూట్ అయ్యే టైమ్ ఎంచుకోవడానికి వాట్సాప్‌లో మెసేజ్ చేయండి. కింద బటన్ చాట్ ఓపెన్ చేస్తుంది.', 'కాల్‌కి మీ రీసెంట్ రిపోర్ట్స్ రెడీగా ఉంచుకోండి. రిపోర్ట్స్ లేకపోయినా కాల్ జరుగుతుంది.', 'తర్వాత ది రూట్ కాజ్ నైంటీలో జాయిన్ అయితే ఈ ఫీ అడ్జస్ట్ అవుతుంది.'],
+      wa: 'హాయ్, నేను నలభై ఐదు నిమిషాల కన్సల్ట్‌కి పే చేశాను. పేమెంట్ ఐడీ: {pid}. నాకు సూట్ అయ్యే టైమ్స్:', btn: 'వాట్సాప్‌లో టైమ్ ఎంచుకోండి' },
+  },
+  masterclass: {
+    en: { steps: ['Tell us on WhatsApp whether you want the English or the Telugu batch.', 'We send the date, the Zoom link and reminders on WhatsApp.', 'If the date does not suit you, ask for a full refund before the class starts.'],
+      wa: 'Hi, I have paid for the PCOS masterclass. Payment ID: {pid}. My language:', btn: 'Tell us my language on WhatsApp' },
+    te: { steps: ['ఇంగ్లీష్ బ్యాచ్ కావాలా, తెలుగు బ్యాచ్ కావాలా వాట్సాప్‌లో చెప్పండి.', 'డేట్, జూమ్ లింక్, రిమైండర్స్ వాట్సాప్‌లో పంపిస్తాం.', 'డేట్ మీకు సూట్ కాకపోతే, క్లాస్ స్టార్ట్ అయ్యే ముందు అడిగితే ఫుల్ రీఫండ్ ఇస్తాం.'],
+      wa: 'హాయ్, నేను పీసీఓఎస్ మాస్టర్‌క్లాస్‌కి పే చేశాను. పేమెంట్ ఐడీ: {pid}. నా భాష:', btn: 'వాట్సాప్‌లో భాష చెప్పండి' },
+  },
+  'root-cause-90': {
+    en: { steps: ['Message us on WhatsApp to confirm your start date and book your 45-minute assessment.', 'Keep your recent reports ready. We ask for them before the assessment.', 'You can cancel for a full refund any time before the assessment call.'],
+      wa: 'Hi, I have paid for The Root Cause 90. Payment ID: {pid}. Please confirm my start date.', btn: 'Confirm my start on WhatsApp' },
+    te: { steps: ['మీ స్టార్ట్ డేట్ కన్ఫర్మ్ చేసుకోవడానికి, నలభై ఐదు నిమిషాల అసెస్‌మెంట్ బుక్ చేయడానికి వాట్సాప్‌లో మెసేజ్ చేయండి.', 'మీ రీసెంట్ రిపోర్ట్స్ రెడీగా ఉంచుకోండి. అసెస్‌మెంట్ ముందు అడుగుతాం.', 'అసెస్‌మెంట్ కాల్ ముందు ఎప్పుడైనా క్యాన్సిల్ చేస్తే ఫుల్ రీఫండ్.'],
+      wa: 'హాయ్, నేను ది రూట్ కాజ్ నైంటీకి పే చేశాను. పేమెంట్ ఐడీ: {pid}. నా స్టార్ట్ డేట్ కన్ఫర్మ్ చేయండి.', btn: 'వాట్సాప్‌లో స్టార్ట్ కన్ఫర్మ్ చేయండి' },
+  },
+};
+function nextFor(order, paymentId) {
+  const plan = NEXT[order.planId];
+  if (!plan) return null;
+  const L = (order.lang === 'te' && plan.te) || plan.en;
+  return { steps: L.steps, btn: L.btn, wa: `https://wa.me/${WA_NUMBER}?text=` + encodeURIComponent(L.wa.replace('{pid}', paymentId)) };
+}
+function receiptEmail(order, paymentId, amountText) {
+  const next = nextFor(order, paymentId);
+  const te = order.lang === 'te';
+  const planName = (te && PLANS_TE[order.planId] && PLANS_TE[order.planId].name) || order.planName;
+  const steps = next ? next.steps.map((x, i) => `${i + 1}. ${x}`) : [];
+  const text = te
+    ? [`హాయ్ ${order.name},`, '', `థాంక్యూ. "${planName}" కోసం మీ పేమెంట్ ${amountText} అందింది.`, `పేమెంట్ ఐడీ: ${paymentId}`, '',
+        ...(next ? ['తర్వాత ఏం చేయాలి:', ...steps, '', `వాట్సాప్ ఓపెన్ చేయండి: ${next.wa}`, ''] : []),
+        'ఇది న్యూట్రిషన్, లైఫ్‌స్టైల్ ఎడ్యుకేషన్. మీ డాక్టర్‌తో కలిసి పని చేస్తాం. ఇది మెడికల్ డయాగ్నసిస్ లేదా ట్రీట్‌మెంట్ కాదు.', '', 'డాక్టర్ రాగ దీప్తి టీమ్', 'For Her Wellbeing']
+    : [`Hi ${order.name},`, '', `Thank you. We have received your payment of ${amountText} for "${order.planName}".`, `Payment ID: ${paymentId}`, '',
+        ...(next ? ['What happens next:', ...steps, '', `Open WhatsApp with your message ready: ${next.wa}`, ''] : []),
+        'Refund rules are on our website under Refunds. For Her Wellbeing offers nutrition and lifestyle education alongside your doctor. It is not medical diagnosis or treatment.', '',
+        "Warm regards,", "Dr Raga Deepthi's team", 'For Her Wellbeing'];
+  return { to: order.email, subject: te ? `పేమెంట్ అందింది: ${planName} | For Her Wellbeing` : `Payment received: ${order.planName} | For Her Wellbeing`, text: text.join('\n') };
+}
+
 // Older plans stay readable for past orders but are no longer sold.
 const RETIRED_PLANS = {
   'discovery-call': { name: 'Discovery Call', amount: 1000 },
@@ -592,9 +865,8 @@ const RETIRED_PLANS = {
 
 const formatINR = (paise) => '\u20B9' + (paise / 100).toLocaleString('en-IN');
 
-const readOrders = () => JSON.parse(fs.readFileSync(ORDERS_FILE, 'utf-8'));
-const writeOrders = (orders) =>
-  fs.writeFileSync(ORDERS_FILE, JSON.stringify(orders, null, 2), 'utf-8');
+const readOrders = () => readJson(ORDERS_FILE, []);
+const writeOrders = (orders) => writeJson(ORDERS_FILE, orders);
 
 const hmacHex = (secret, payload) =>
   crypto.createHmac('sha256', secret).update(payload).digest('hex');
@@ -651,26 +923,14 @@ async function markOrderPaid(orderId, paymentId, paidAmount) {
             `Name: ${order.name}`,
             `Email: ${order.email}`,
             `Phone: ${order.phone}`,
+            `WhatsApp: https://wa.me/${String(order.phone).replace(/\D/g, '')}`,
+            `Language: ${order.lang === 'te' ? 'Telugu' : 'English'}`,
+            `Page: ${order.page || '-'}   UTM: ${order.utm || '-'}`,
             `Paid at: ${order.paidAt}`,
           ].join('\n'),
         })
       : { sent: false, reason: 'NOTIFY_EMAIL not configured' },
-    sendEmail({
-      to: order.email,
-      subject: 'Payment received — ForHerWellbeing',
-      text: [
-        `Hi ${order.name},`,
-        '',
-        `Thank you! We've received your payment of ${amountText} for "${order.planName}".`,
-        `Payment ID: ${paymentId}`,
-        '',
-        'Dr. Raga\'s team will contact you within 24 hours to get you started and schedule your first session.',
-        'If it\'s urgent, you can reach us on WhatsApp: https://wa.me/918008383699',
-        '',
-        'Warm regards,',
-        'ForHerWellbeing',
-      ].join('\n'),
-    }),
+    sendEmail(receiptEmail(order, paymentId, amountText)),
   ]);
   if (!ownerMail.sent) console.warn('[payments] Owner payment email not sent:', ownerMail.reason);
   if (!customerMail.sent) console.warn('[payments] Customer receipt not sent:', customerMail.reason);
@@ -687,14 +947,14 @@ function orderRateLimited(ip) {
   const recent = (orderLog.get(ip) || []).filter((t) => now - t < 60 * 1000);
   recent.push(now);
   orderLog.set(ip, recent);
-  return recent.length > 10;
+  return recent.length > 40;
 }
 
 // Plan list for the checkout modal (name/price shown = price charged)
 app.get('/api/plans', (req, res) => {
   const beforeRise = Date.now() < PRICE_RISE_AT;
   const plans = Object.entries(PLANS).map(([id, p]) => ({ id, ...p, ...(beforeRise && REGULAR_AMOUNTS[id] ? { regular: REGULAR_AMOUNTS[id] } : {}), ...(PLANS_TE[id] ? { te: PLANS_TE[id] } : {}) }));
-  res.json({ ok: true, enabled: paymentsEnabled, plans });
+  res.json({ ok: true, enabled: paymentsEnabled, emailOtp: REQUIRE_EMAIL_OTP, plans });
 });
 
 // Step 1: create a Razorpay order for a plan
@@ -710,7 +970,8 @@ app.post('/api/orders', async (req, res) => {
       return res.status(429).json({ ok: false, error: 'Too many attempts. Please try again in a minute.' });
     }
 
-    const { planId, name, email, phone, verificationToken } = req.body || {};
+    const { planId, name, email, phone, verificationToken, website, lang, page, utm } = req.body || {};
+    if (website) return res.status(400).json({ ok: false, error: 'Could not start the payment. Please try again.' }); // honeypot
     const plan = typeof planId === 'string' && Object.hasOwn(PLANS, planId) ? PLANS[planId] : null;
     if (!plan) return res.status(400).json({ ok: false, error: 'Unknown plan.' });
     if (!name || !email || !phone) {
@@ -719,8 +980,13 @@ app.post('/api/orders', async (req, res) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email))) {
       return res.status(400).json({ ok: false, error: 'Please provide a valid email address.' });
     }
-    // The email must have been confirmed with a one-time code (same flow as the contact form)
-    if (!checkVerificationToken(email, verificationToken)) {
+    const cleanPhone = normalisePhone(phone);
+    if (!cleanPhone) {
+      return res.status(400).json({ ok: false, error: 'Please check your phone number. Outside India, include your country code.' });
+    }
+    // The emailed code is optional (CHECKOUT_EMAIL_OTP=on turns it back on). Razorpay still authenticates the payment itself.
+    const emailVerified = checkVerificationToken(email, verificationToken);
+    if (REQUIRE_EMAIL_OTP && !emailVerified) {
       return res.status(400).json({
         ok: false,
         error: 'Please verify your email address first (the verification may have expired).',
@@ -730,8 +996,14 @@ app.post('/api/orders', async (req, res) => {
     const customer = {
       name: String(name).trim().slice(0, 120),
       email: String(email).trim().slice(0, 200),
-      phone: String(phone).trim().slice(0, 30),
+      phone: cleanPhone,
     };
+    // One contact cannot pile up unpaid orders (a script hammering this endpoint).
+    const lastHour = Date.now() - 60 * 60 * 1000;
+    const pending = readOrders().filter((o) => o.status === 'created' && Date.parse(o.createdAt) > lastHour && (o.phone === customer.phone || o.email === customer.email));
+    if (pending.length >= 8) {
+      return res.status(429).json({ ok: false, error: 'Too many attempts. Please message us on WhatsApp and we will help you book.' });
+    }
     const amount = plan.amount * 100; // paise
 
     const rzp = await razorpayPost('/orders', {
@@ -749,7 +1021,10 @@ app.post('/api/orders', async (req, res) => {
       amount,
       currency: 'INR',
       ...customer,
-      emailVerified: true,
+      emailVerified,
+      lang: lang === 'te' ? 'te' : 'en',
+      page: clip(page, 120),
+      utm: clip(utm, 160),
       status: 'created',
       createdAt: new Date().toISOString(),
     });
@@ -788,6 +1063,7 @@ app.post('/api/orders/verify', async (req, res) => {
       planName: result.order.planName,
       amount: result.order.amount,
       paymentId: razorpay_payment_id,
+      next: nextFor(result.order, razorpay_payment_id),
     });
   } catch (err) {
     console.error('[payments] Verify error:', err);
@@ -809,7 +1085,16 @@ app.post('/api/razorpay/webhook', async (req, res) => {
     if (event === 'payment.captured' || event === 'order.paid') {
       const payment = req.body.payload && req.body.payload.payment && req.body.payload.payment.entity;
       if (payment && payment.order_id) {
-        await markOrderPaid(payment.order_id, payment.id, payment.amount);
+        const marked = await markOrderPaid(payment.order_id, payment.id, payment.amount);
+        // Money arrived but the order is not in our file (data folder replaced, or an amount mismatch): tell the owner.
+        if (!marked && process.env.NOTIFY_EMAIL) {
+          await sendEmail({
+            to: process.env.NOTIFY_EMAIL,
+            subject: `CHECK: payment ${payment.id} could not be matched to a website order`,
+            text: [`Razorpay order: ${payment.order_id}`, `Payment: ${payment.id}`, `Amount: ${formatINR(payment.amount)}`, `Email: ${payment.email || '-'}`, `Phone: ${payment.contact || '-'}`,
+              `Notes: ${JSON.stringify(payment.notes || {})}`, '', 'The customer has paid. Please contact them and check the Razorpay dashboard.'].join('\n'),
+          });
+        }
       }
     }
     return res.json({ ok: true });
@@ -819,6 +1104,25 @@ app.post('/api/razorpay/webhook', async (req, res) => {
   }
 });
 
+// Deploy check: shows what is switched on, never any secret values.
+app.get('/api/health', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    ok: true, payments: paymentsEnabled, webhook: Boolean(RAZORPAY_WEBHOOK_SECRET), email: Boolean(RESEND_API_KEY),
+    emailFromSet: RESEND_FROM !== 'onboarding@resend.dev', notify: Boolean(process.env.NOTIFY_EMAIL), dataOutsideApp: !DATA_INSIDE_APP,
+    emailOtp: REQUIRE_EMAIL_OTP, pricing: afterRise() ? 'regular' : 'year-end', pages2027: fs.existsSync(SITE_2027_DIR), crm: Boolean(zoho.enabled),
+  });
+});
+
+// Anything else: a helpful page instead of a bare error.
+app.use((req, res) => {
+  if (req.path.startsWith('/api/')) return res.status(404).json({ ok: false, error: 'Not found' });
+  const page = path.join(SITE_DIR, /^\/te(\/|$)/.test(req.path) ? 'te/404.html' : '404.html');
+  res.status(404);
+  if (fs.existsSync(page)) return res.sendFile(page);
+  return res.send('Not found');
+});
+
 app.listen(PORT, () => {
-  console.log(`ForHerWellbeing server running at http://localhost:${PORT}`);
+  console.log(`For Her Wellbeing server running at http://localhost:${PORT}`);
 });

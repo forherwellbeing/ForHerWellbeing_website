@@ -1,6 +1,5 @@
 node_modules/
 .env
-data/inquiries.json
-
-data/orders.json
-data/intake.json
+.env.*
+data/
+*.damaged-*
