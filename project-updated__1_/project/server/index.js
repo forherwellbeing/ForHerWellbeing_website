@@ -14,7 +14,15 @@ const PORT = process.env.PORT || 3000;
 
 const ROOT_DIR = path.join(__dirname, '..');
 // Set DATA_DIR to a persistent-disk path on Render (e.g. /var/data) so saved data survives redeploys.
-const DATA_DIR = process.env.DATA_DIR || path.join(ROOT_DIR, 'data');
+let DATA_DIR = process.env.DATA_DIR || path.join(ROOT_DIR, 'data');
+// A wrong or unwritable DATA_DIR must never take the site down: fall back to the app's own folder and say so.
+try {
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.accessSync(DATA_DIR, fs.constants.W_OK);
+} catch (e) {
+  console.warn(`[data] Cannot use DATA_DIR "${DATA_DIR}" (${e.message}). Using the app's data folder instead.`);
+  DATA_DIR = path.join(ROOT_DIR, 'data');
+}
 const INQUIRIES_FILE = path.join(DATA_DIR, 'inquiries.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
 
