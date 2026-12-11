@@ -138,6 +138,9 @@ app.use((req, res, next) => (/^\/(guides\/|og-default\.jpg$|deepthi-portrait\.jp
 // --- Mail sending via Resend (HTTPS API — avoids SMTP ports being blocked) ---
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
 const RESEND_FROM = process.env.RESEND_FROM || 'onboarding@resend.dev';
+// A customer's reply must reach a real inbox: the sender address on the domain has no mailbox of its own.
+// Mail to a customer that names no reply address gets this one (the contact address shown on the site).
+const REPLY_TO = process.env.REPLY_TO || 'forherwellbeing.official@gmail.com';
 const mailFails = []; // times of failed sends (kept for a day)
 const mailFailed = () => { mailFails.push(Date.now()); while (mailFails.length && Date.now() - mailFails[0] > 24 * 60 * 60 * 1000) mailFails.shift(); };
 
@@ -149,6 +152,8 @@ if (!RESEND_API_KEY) {
 
 async function sendEmail({ to, subject, text, replyTo }) {
   if (!RESEND_API_KEY) return { sent: false, reason: 'RESEND_API_KEY not configured' };
+  // The owner's own alerts need no reply address; everything that goes to a customer does.
+  if (!replyTo && to && to !== process.env.NOTIFY_EMAIL) replyTo = REPLY_TO;
 
   try {
     const res = await fetch('https://api.resend.com/emails', {
