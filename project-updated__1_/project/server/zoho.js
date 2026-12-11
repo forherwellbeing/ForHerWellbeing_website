@@ -70,6 +70,22 @@ async function addNote(leadId, title, content) {
   if (!res.ok) throw new Error('Zoho note failed: ' + (await res.text()));
 }
 
+// Tags mark where a woman is in her journey (they only ever add up), so CRM workflows and email
+// sequences can start from them. A failed tag never blocks the lead itself.
+async function addTags(leadId, names) {
+  try {
+    const token = await getAccessToken();
+    const res = await fetch(`${DC.api}/crm/v6/Leads/actions/add_tags`, {
+      method: 'POST',
+      headers: { Authorization: `Zoho-oauthtoken ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tags: names.filter(Boolean).map((name) => ({ name })), ids: [leadId] }),
+    });
+    if (!res.ok) console.warn('[zoho] add_tags:', res.status, (await res.text()).slice(0, 200));
+  } catch (e) {
+    console.warn('[zoho] add_tags failed:', e.message);
+  }
+}
+
 // Called after a contact form submission is saved.
 async function syncInquiry(inquiry) {
   if (!enabled) return;
@@ -82,6 +98,7 @@ async function syncInquiry(inquiry) {
   });
   if (leadId) {
     await addNote(leadId, `Website inquiry: ${inquiry.interest}`, inquiry.message || '(no message)');
+    await addTags(leadId, ['fhw-contact']);
   }
 }
 
@@ -106,6 +123,7 @@ async function syncPaidOrder(order, paymentId) {
         `Paid at: ${order.paidAt}`,
       ].join('\n')
     );
+    await addTags(leadId, ['fhw-paid', `fhw-paid-${order.planId}`, order.lang === 'te' ? 'fhw-telugu' : 'fhw-english']);
   }
 }
 
@@ -119,7 +137,10 @@ async function syncIntake(it) {
     Lead_Source: 'Website assistant',
     Description: `Concern: ${it.concern}\nAge: ${it.ageBand}\nLanguage: ${it.language}\nPage: ${it.page}\nUTM: ${it.utm || '-'}\nSubmitted: ${it.submittedAt}`,
   }, ['Phone']);
-  if (leadId) await addNote(leadId, 'Website assistant intake', `${it.concern} | ${it.language} | ${it.page}`);
+  if (leadId) {
+    await addNote(leadId, 'Website assistant intake', `${it.concern} | ${it.language} | ${it.page}`);
+    await addTags(leadId, ['fhw-ask', /telugu/i.test(it.language || '') ? 'fhw-telugu' : 'fhw-english']);
+  }
 }
 
 // Called after the health check-in form (match on phone). The answers go into the lead's Description and a Note.
@@ -137,7 +158,18 @@ async function syncCheckin(rec) {
     Lead_Source: 'Website check-in',
     Description: `Concerns: ${(rec.concerns || []).join(', ') || '-'}\nAge: ${rec.ageBand}\nLanguage: ${rec.language || '-'}\nResearch consent: ${rec.consentResearch ? 'yes' : 'no'}\nPage: ${rec.page || '-'}\nUTM: ${rec.utm || '-'}`,
   }, ['Phone']);
-  if (leadId) await addNote(leadId, 'Health check-in answers', lines.join('\n'));
+  if (leadId) {
+    await addNote(leadId, 'Health check-in answers', lines.join('\n'));
+    await addTags(leadId, ['fhw-checkin', /telugu/i.test(rec.language || '') ? 'fhw-telugu' : 'fhw-english']);
+  }
 }
 
-module.exports = { syncInquiry, syncPaidOrder, syncIntake, enabled, syncCheckin };
+// Called once when someone starts the checkout and does not pay: the lead gets a note, so the follow-up shows in the CRM.
+async function syncAbandonedCheckout(order) {
+  if (!enabled) return;
+  const leadId = await upsertLead({ ...splitName(order.name), Email: order.email, Phone: order.phone, Lead_Source: 'Website' });
+  if (leadId) await addNote(leadId, `Started booking, did not pay: ${order.planName}`, `Started: ${order.createdAt}\nAmount: INR ${(order.amount / 100).toLocaleString('en-IN')}\nLanguage: ${order.lang === 'te' ? 'Telugu' : 'English'}\nPage: ${order.page || '-'}`);
+  if (leadId) await addTags(leadId, ['fhw-unfinished-booking']);
+}
+
+module.exports = { syncInquiry, syncPaidOrder, syncIntake, enabled, syncCheckin, syncAbandonedCheckout };

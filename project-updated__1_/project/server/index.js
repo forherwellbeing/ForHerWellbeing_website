@@ -205,6 +205,26 @@ async function sendConfirmationEmail(inquiry) {
   return sendEmail({ to: inquiry.email, subject, text });
 }
 
+// --- Automation hooks ----------------------------------------------------
+// Each event below is also POSTed (JSON) to every https URL in AUTOMATION_WEBHOOKS (comma separated), with the
+// header x-fhw-secret = AUTOMATION_SECRET, so a WhatsApp, Instagram or email tool can start its own flow.
+// Events: lead.ask, lead.checkin, lead.guide, lead.contact, checkout.started, checkout.unfinished, order.paid.
+// Health answers are never included; "topic" carries only the one concern she picked herself.
+const HOOKS = (process.env.AUTOMATION_WEBHOOKS || '').split(',').map((x) => x.trim()).filter((x) => /^https:\/\//.test(x));
+function emit(event, d) {
+  if (!HOOKS.length) return;
+  const body = JSON.stringify({
+    event, at: new Date().toISOString(), name: d.name || '', firstName: String(d.name || '').trim().split(/\s+/)[0] || '',
+    phone: d.phone || '', email: d.email || '', language: d.lang === 'te' || /telugu/i.test(d.language || '') ? 'te' : 'en',
+    plan: d.planId || '', planName: d.planName || '', amount: d.amount ? d.amount / 100 : null, page: d.page || '', utm: d.utm || '', topic: d.topic || '',
+  });
+  for (const url of HOOKS) {
+    fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-fhw-secret': process.env.AUTOMATION_SECRET || '' }, body })
+      .then((r) => { if (!r.ok) console.warn('[hook]', event, r.status); })
+      .catch((e) => console.warn('[hook]', event, e.message));
+  }
+}
+
 // --- API ---------------------------------------------------------------
 
 // Simple in-memory rate limiting per IP (basic abuse protection)
@@ -447,6 +467,7 @@ app.post('/api/contact', async (req, res) => {
     }
 
     // Push to Zoho CRM in the background (a Zoho outage never blocks the visitor)
+    emit('lead.contact', inquiry);
     zoho.syncInquiry(inquiry).catch((e) => console.warn('[zoho] Inquiry sync failed:', e.message));
 
     return res.json({ ok: true });
@@ -493,6 +514,7 @@ app.post('/api/lead', async (req, res) => {
       sendEmail({ to: lead.email, subject: `Your ${g.name} from For Her Wellbeing`,
         text: `Hi ${lead.name},\n\nThank you for your interest. Here is your guide:\n${link}\n(PDF: ${link}pcos-starter-guide.pdf)\n\nIf you would like help applying it, message us on WhatsApp at +91 8008383699 or book a 45-minute call: ${site}/contact.html\n\nFor Her Wellbeing\nNutrition and lifestyle coaching. Not a substitute for medical diagnosis or treatment.` }),
     ]).catch((e) => console.warn('[lead] email failed:', e.message));
+    emit('lead.guide', lead);
     zoho.syncInquiry({ name: lead.name, email: lead.email, phone: lead.phone, interest: 'Free guide: ' + lead.guide, message: '', submittedAt: lead.submittedAt })
       .catch((e) => console.warn('[zoho] Lead sync failed:', e.message));
     return res.json({ ok: true, url: g.path });
@@ -553,6 +575,7 @@ app.post('/api/intake', (req, res) => {
         text: `Name: ${it.name}\nWhatsApp: ${it.phone}\nAge: ${it.ageBand}\nCity: ${it.city || '-'}\nConcern: ${it.concern}\nLanguage: ${it.language}\nPage: ${it.page}\nUTM: ${it.utm || '-'}\nTime: ${it.submittedAt}\n\nReply on WhatsApp: https://wa.me/${phone.slice(1)}` })
         .catch((e) => console.warn('[intake] email failed:', e.message));
     }
+    emit('lead.ask', { ...it, topic: it.concern });
     zoho.syncIntake(it).catch((e) => console.warn('[zoho] Intake sync failed:', e.message));
     return res.json({ ok: true });
   } catch (err) {
@@ -619,6 +642,7 @@ app.post('/api/checkin', (req, res) => {
         text: `Name: ${rec.name}\nWhatsApp: ${rec.phone}\nAge: ${rec.ageBand}\nConcerns: ${(rec.concerns || []).join(', ') || '-'}\nLanguage: ${rec.language || '-'}\nResearch consent: ${research ? 'yes' : 'no'}\n\nFull answers are in the CRM lead (or the owner export). Reply on WhatsApp: https://wa.me/${rec.phone.slice(1)}` })
         .catch((e) => console.warn('[checkin] email failed:', e.message));
     }
+    emit('lead.checkin', { ...rec, topic: (rec.concerns || [])[0] || '' });
     if (zoho.syncCheckin) zoho.syncCheckin(rec).catch((e) => console.warn('[zoho] Check-in sync failed:', e.message));
     const onSugarMedicine = (rec.medicines || []).some((m) => /insulin|diabetes/i.test(m));
     return res.json({ ok: true, onSugarMedicine });
@@ -935,6 +959,7 @@ async function markOrderPaid(orderId, paymentId, paidAmount) {
   if (!ownerMail.sent) console.warn('[payments] Owner payment email not sent:', ownerMail.reason);
   if (!customerMail.sent) console.warn('[payments] Customer receipt not sent:', customerMail.reason);
 
+  emit('order.paid', order);
   zoho.syncPaidOrder(order, paymentId).catch((e) => console.warn('[zoho] Order sync failed:', e.message));
 
   return { order, newlyPaid: true };
@@ -949,6 +974,145 @@ function orderRateLimited(ip) {
   orderLog.set(ip, recent);
   return recent.length > 40;
 }
+
+// --- Started booking, did not pay: tell the owner once, so someone can follow up on WhatsApp ---------
+// She has already ticked the consent box and given her number by the time an order exists.
+// Off switch: ABANDON_ALERT=off. Wait time: ABANDON_ALERT_MIN (default 30 minutes).
+const ABANDON_ON = !/^(off|0|false|no)$/i.test(process.env.ABANDON_ALERT || '');
+const ABANDON_AFTER_MS = (Number(process.env.ABANDON_ALERT_MIN) > 0 ? Number(process.env.ABANDON_ALERT_MIN) : 30) * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+// One row per person and plan: her latest unpaid attempt, if it is older than the wait time and she has not paid since.
+function abandonedCheckouts(sinceMs) {
+  const orders = readOrders();
+  const now = Date.now();
+  const latest = new Map();
+  for (const o of orders) {
+    const t = Date.parse(o.createdAt);
+    if (o.status !== 'created' || !o.phone || !(now - t <= sinceMs)) continue;
+    const k = `${o.phone}|${o.planId}`;
+    const cur = latest.get(k);
+    if (!cur) latest.set(k, { ...o, tries: 1 });
+    else latest.set(k, Date.parse(cur.createdAt) < t ? { ...o, tries: cur.tries + 1 } : { ...cur, tries: cur.tries + 1 });
+  }
+  const paidSince = (o) => orders.some((p) => p.status === 'paid' && p.phone === o.phone && p.planId === o.planId && Date.parse(p.paidAt || p.createdAt) >= Date.parse(o.createdAt) - DAY_MS);
+  return [...latest.values()].filter((o) => now - Date.parse(o.createdAt) >= ABANDON_AFTER_MS && !paidSince(o));
+}
+function followUpLink(o) {
+  const te = o.lang === 'te';
+  const first = String(o.name || '').trim().split(/\s+/)[0] || '';
+  const planName = (te && PLANS_TE[o.planId] && PLANS_TE[o.planId].name) || o.planName;
+  const msg = te
+    ? `హాయ్ ${first}, For Her Wellbeing నుండి డాక్టర్ రాగ దీప్తి టీమ్. మీరు "${planName}" బుకింగ్ స్టార్ట్ చేశారు, కానీ పేమెంట్ పూర్తి కాలేదు. ఏదైనా హెల్ప్ కావాలా? లేదా ముందు ఏదైనా అడగాలనుకుంటున్నారా?`
+    : `Hi ${first}, this is Dr Raga Deepthi's team at For Her Wellbeing. You started booking "${planName}" and the payment did not go through. Can we help, or would you like to ask something first?`;
+  return `https://wa.me/${String(o.phone).replace(/\D/g, '')}?text=${encodeURIComponent(msg)}`;
+}
+async function alertAbandoned() {
+  if (!ABANDON_ON || !process.env.NOTIFY_EMAIL) return;
+  const rows = abandonedCheckouts(DAY_MS).filter((o) => !o.alertedAt && (o.alertTries || 0) < 3);
+  for (const o of rows) {
+    const mins = Math.round((Date.now() - Date.parse(o.createdAt)) / 60000);
+    const mail = await sendEmail({
+      to: process.env.NOTIFY_EMAIL,
+      replyTo: o.email,
+      subject: `Started booking, did not pay: ${o.name} (${o.planName})`,
+      text: [
+        `${o.name} started booking "${o.planName}" (${formatINR(o.amount)}) about ${mins} minutes ago and did not finish paying.`,
+        '',
+        `WhatsApp: ${o.phone}`,
+        `Email: ${o.email}`,
+        `Language: ${o.lang === 'te' ? 'Telugu' : 'English'}`,
+        `Page: ${o.page || '-'}   UTM: ${o.utm || '-'}`,
+        `Attempts: ${o.tries}`,
+        '',
+        'One tap to message her (the text is ready; edit it if you like):',
+        followUpLink(o),
+        '',
+        'Ask whether she had a question or a payment problem. No pressure.',
+      ].join('\n'),
+    });
+    const all = readOrders(); // re-read: a payment may have landed while the email was going out
+    for (const x of all) {
+      if (x.phone !== o.phone || x.planId !== o.planId || x.status !== 'created') continue;
+      if (mail.sent) x.alertedAt = new Date().toISOString();
+      else if (x.id === o.id) x.alertTries = (x.alertTries || 0) + 1;
+    }
+    writeOrders(all);
+    if (mail.sent) emit('checkout.unfinished', o);
+    if (mail.sent && zoho.syncAbandonedCheckout) zoho.syncAbandonedCheckout(o).catch((e) => console.warn('[zoho] Abandoned checkout sync failed:', e.message));
+    if (!mail.sent) console.warn('[abandoned] Owner alert not sent:', mail.reason);
+  }
+}
+setInterval(() => alertAbandoned().catch((e) => console.warn('[abandoned] Check failed:', e.message)), 5 * 60 * 1000).unref();
+// --- Timed emails to customers (OFF until AUTO_EMAILS=on) -------------------------------------------
+// Three short notes, each sent once, each written to help first and never to push:
+//   unfinished : 3 hours after a booking she did not finish (the owner gets her own alert at 30 minutes)
+//   care7      : 7 days after a paid Root Plate Review ("how are the three changes going?")
+//   credit21   : 21 days after a paid review or consult, only if she has not gone further (credit ends at 30 days)
+// Telugu is DRAFT until Deepthi reviews it. SITE_URL must be the live site address.
+const AUTO_EMAILS = /‌(on|1|true|yes)$/i.test(process.env.AUTO_EMAILS || '');
+const SITE_URL = (process.env.SITE_URL || 'https://www.forherwellbeing.com').replace(/\/+$/, '');
+function careEmail(kind, o) {
+  const te = o.lang === 'te';
+  const first = String(o.name || '').trim().split(/\s+/)[0] || '';
+  const plan = (te && PLANS_TE[o.planId] && PLANS_TE[o.planId].name) || o.planName;
+  const wa = `https://wa.me/${WA_NUMBER}`;
+  const page = { 'root-plate-review': 'review.html', masterclass: 'masterclass.html' }[o.planId] || 'programme.html';
+  const resume = `${SITE_URL}/${te ? 'te/' : ''}${page}?buy=${o.planId}`;
+  const until = new Date(Date.parse(o.paidAt || o.createdAt) + 30 * DAY_MS).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
+  const sign = te ? ['', 'డాక్టర్ రాగ దీప్తి టీమ్', 'For Her Wellbeing'] : ['', "Dr Raga Deepthi's team", 'For Her Wellbeing'];
+  const T = {
+    unfinished: te
+      ? [`${first}, మీ బుకింగ్ ఇంకా ఓపెన్‌గానే ఉంది`, [`హాయ్ ${first},`, '', `మీరు "${plan}" బుకింగ్ స్టార్ట్ చేశారు, కానీ పూర్తి కాలేదు. ఇలా జరగడం మామూలే: మధ్యలో ఏదో పని వచ్చి ఉండొచ్చు, పేమెంట్ పేజీ సరిగ్గా పని చేయకపోయి ఉండొచ్చు, లేదా ఇంకొంచెం ఆలోచించాలనిపించి ఉండొచ్చు.`, '', `ఇంకా కావాలనుకుంటే, ఇక్కడ కంటిన్యూ చేయొచ్చు: ${resume}`, `ముందు ఏదైనా అడగాలనుకుంటే, ఈ ఈమెయిల్‌కి రిప్లై ఇవ్వండి లేదా వాట్సాప్‌లో మెసేజ్ చేయండి: ${wa}`, '', `ఇప్పుడు కుదరకపోతే ఏం పర్వాలేదు. ఫ్రీ 7 రోజుల రూట్ ప్లేట్ ఎప్పుడైనా స్టార్ట్ చేయొచ్చు: ${wa}?text=ROOT`, '', 'జాగ్రత్తగా ఉండండి,', ...sign.slice(1), '', 'మీరు బుకింగ్ స్టార్ట్ చేశారు కాబట్టే ఈ ఒక్క మెసేజ్. మళ్లీ మళ్లీ రాయం.']]
+      : [`${first}, your booking is still open`, [`Hi ${first},`, '', `You started booking "${plan}" with For Her Wellbeing and it did not go through. That happens: a call comes in, a payment page misbehaves, or you want to think it over.`, '', `If you would still like it, you can pick up here: ${resume}`, `If you have a question first, reply to this email or message us on WhatsApp: ${wa}`, '', `And if now is not the right time, that is completely fine. The free 7-day Root Plate is there whenever you want it: ${wa}?text=ROOT`, '', 'Take care,', ...sign.slice(1), '', 'You are getting this one note because you started a booking with us. We will not keep writing.']],
+    care7: te
+      ? [`${first}, మూడు మార్పులు ఎలా సాగుతున్నాయి?`, [`హాయ్ ${first},`, '', 'మీ రూట్ ప్లేట్ రివ్యూ తీసుకుని ఒక వారం అయింది. ఆ మూడు మార్పులు ఎలా సాగుతున్నాయి?', '', 'ఏదైనా ఒకటి మీ రోజులో ఫిట్ అవ్వడం కష్టంగా ఉంటే, ఏది అని చెప్పండి. చిన్న అడ్జస్ట్‌మెంట్స్ మామూలే, మేం హెల్ప్ చేస్తాం. ఈ ఈమెయిల్‌కి రిప్లై ఇవ్వండి లేదా వాట్సాప్‌లో మెసేజ్ చేయండి.', '', 'మీ రివ్యూ ఇంకా మీకు అందకపోతే, వెంటనే చెప్పండి. ఈరోజే చూస్తాం.', 'డాక్టర్ దగ్గరికి వెళ్తుంటే, రివ్యూలో ఉన్న ప్రశ్నలు తీసుకెళ్లండి.', ...sign]]
+      : [`How are the three changes going, ${first}?`, [`Hi ${first},`, '', 'It has been a week since your Root Plate Review. How are the three changes going?', '', 'If one of them is hard to fit into your day, tell us which one. Small adjustments are normal and we are glad to help: reply here or message us on WhatsApp.', '', 'If your review has not reached you yet, tell us right away and we will sort it out today.', "If you have a doctor's visit coming up, take the questions from your review with you.", ...sign]],
+    credit21: te
+      ? ['మీ క్రెడిట్ గురించి చిన్న రిమైండర్', [`హాయ్ ${first},`, '', `ఎలాంటి ప్రెజర్ లేదు, చిన్న రిమైండర్ మాత్రమే. "${plan}" కోసం మీరు కట్టిన ${formatINR(o.amount)}, ${until} వరకు కన్సల్ట్ లేదా ది రూట్ కాజ్ 90కి అడ్జస్ట్ అవుతుంది.`, '', 'ఇప్పుడున్నది మీకు సరిపోతుంటే, ఏమీ చేయాల్సిన పని లేదు. ఇంకా ముందుకు వెళ్లాలనుకుంటే, రిప్లై ఇవ్వండి లేదా వాట్సాప్‌లో మెసేజ్ చేయండి. ఆప్షన్స్ వివరంగా చెప్తాం.', ...sign]]
+      : ['A small reminder about your credit', [`Hi ${first},`, '', `No pressure, just a reminder. What you paid for "${plan}" (${formatINR(o.amount)}) counts towards a consult or The Root Cause 90 until ${until}.`, '', 'If you are happy where you are, you do not need to do anything. If you would like to go further, reply here or message us on WhatsApp and we will explain the options.', ...sign]],
+  }[kind];
+  return { subject: T[0], text: T[1].join('\n') };
+}
+async function runTimedEmails() {
+  if (!AUTO_EMAILS) return;
+  const orders = readOrders();
+  const now = Date.now();
+  const unfinished = new Set(abandonedCheckouts(2 * DAY_MS).map((x) => x.id));
+  const due = [];
+  for (const o of orders) {
+    if (!o.email) continue;
+    const sent = o.auto || {};
+    if (o.status === 'created' && unfinished.has(o.id) && !sent.unfinished && now - Date.parse(o.createdAt) >= 3 * 60 * 60 * 1000) due.push(['unfinished', o]);
+    if (o.status !== 'paid' || !o.paidAt) continue;
+    const age = now - Date.parse(o.paidAt);
+    if (o.planId === 'root-plate-review' && !sent.care7 && age >= 7 * DAY_MS && age < 10 * DAY_MS) due.push(['care7', o]);
+    const wentFurther = orders.some((p) => p.status === 'paid' && p.phone === o.phone && p.amount > o.amount && Date.parse(p.paidAt) > Date.parse(o.paidAt));
+    if (['root-plate-review', 'consult'].includes(o.planId) && !sent.credit21 && !wentFurther && age >= 21 * DAY_MS && age < 24 * DAY_MS) due.push(['credit21', o]);
+  }
+  for (const [kind, o] of due) {
+    const mail = await sendEmail({ to: o.email, replyTo: process.env.NOTIFY_EMAIL, ...careEmail(kind, o) });
+    if (!mail.sent) { console.warn('[auto-email]', kind, mail.reason); continue; }
+    const all = readOrders();
+    const x = all.find((y) => y.id === o.id);
+    if (x) { x.auto = { ...(x.auto || {}), [kind]: new Date().toISOString() }; writeOrders(all); }
+  }
+}
+setInterval(() => runTimedEmails().catch((e) => console.warn('[auto-email] failed:', e.message)), 10 * 60 * 1000).unref();
+// Read any of the three notes before switching them on: /api/admin/email-preview?kind=care7&lang=te (admin key).
+app.get('/api/admin/email-preview', (req, res) => {
+  if (!isAdmin(req)) return res.status(404).send('Not found');
+  const kind = ['unfinished', 'care7', 'credit21'].includes(req.query.kind) ? req.query.kind : 'unfinished';
+  const sample = { name: 'Priya Rao', lang: req.query.lang === 'te' ? 'te' : 'en', planId: 'root-plate-review', planName: PLANS['root-plate-review'].name, amount: 49900, createdAt: new Date().toISOString(), paidAt: new Date().toISOString() };
+  const m = careEmail(kind, sample);
+  res.type('text/plain; charset=utf-8').send(`Subject: ${m.subject}\n\n${m.text}`);
+});
+
+// Owner's follow-up list for the last 7 days (needs the admin key).
+app.get('/api/admin/abandoned', (req, res) => {
+  if (!isAdmin(req)) return res.status(404).send('Not found');
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(abandonedCheckouts(7 * DAY_MS).map((o) => ({ name: o.name, phone: o.phone, email: o.email, plan: o.planName, amount: formatINR(o.amount), language: o.lang === 'te' ? 'Telugu' : 'English', startedAt: o.createdAt, attempts: o.tries, alerted: Boolean(o.alertedAt), message: followUpLink(o) })));
+});
 
 // Plan list for the checkout modal (name/price shown = price charged)
 app.get('/api/plans', (req, res) => {
@@ -1029,6 +1193,7 @@ app.post('/api/orders', async (req, res) => {
       createdAt: new Date().toISOString(),
     });
     writeOrders(orders);
+    emit('checkout.started', { ...customer, planId, planName: plan.name, amount, lang, page, utm });
 
     return res.json({
       ok: true,
@@ -1110,7 +1275,7 @@ app.get('/api/health', (req, res) => {
   res.json({
     ok: true, payments: paymentsEnabled, webhook: Boolean(RAZORPAY_WEBHOOK_SECRET), email: Boolean(RESEND_API_KEY),
     emailFromSet: RESEND_FROM !== 'onboarding@resend.dev', notify: Boolean(process.env.NOTIFY_EMAIL), dataOutsideApp: !DATA_INSIDE_APP,
-    emailOtp: REQUIRE_EMAIL_OTP, pricing: afterRise() ? 'regular' : 'year-end', pages2027: fs.existsSync(SITE_2027_DIR), crm: Boolean(zoho.enabled),
+    emailOtp: REQUIRE_EMAIL_OTP, unfinishedAlert: ABANDON_ON, timedEmails: AUTO_EMAILS, hooks: HOOKS.length, pricing: afterRise() ? 'regular' : 'year-end', pages2027: fs.existsSync(SITE_2027_DIR), crm: Boolean(zoho.enabled),
   });
 });
 

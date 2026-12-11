@@ -63,8 +63,8 @@
     '@media(max-width:600px){.co-overlay{padding:0;align-items:flex-end;}.co-modal{border-radius:24px 24px 0 0;max-height:94svh;padding:26px 20px 22px;}}';
 
   var consentHtml = TE
-    ? '<a href=\"/privacy-policy.html\" target=\"_blank\">ప్రైవసీ పాలసీ</a>కి ఒప్పుకుంటున్నాను. ఇది న్యూట్రిషన్, లైఫ్‌స్టైల్ కోచింగ్ అని, మెడికల్ డయాగ్నోసిస్ లేదా ట్రీట్‌మెంట్ కాదని అర్థం చేసుకున్నాను.'
-    : 'I agree to the <a href="/privacy-policy.html" target="_blank">Privacy Policy</a> and understand this is nutrition and lifestyle coaching, not medical diagnosis or treatment.';
+    ? '<a href=\"/privacy-policy.html\" target=\"_blank\">ప్రైవసీ పాలసీ</a>కి ఒప్పుకుంటున్నాను. ఇది న్యూట్రిషన్, లైఫ్‌స్టైల్ కోచింగ్ అని, మెడికల్ డయాగ్నోసిస్ లేదా ట్రీట్‌మెంట్ కాదని అర్థం చేసుకున్నాను. ఈ బుకింగ్ గురించి వాట్సాప్‌లో లేదా ఈమెయిల్‌లో మెసేజ్ చేయొచ్చు.'
+    : 'I agree to the <a href="/privacy-policy.html" target="_blank">Privacy Policy</a> and understand this is nutrition and lifestyle coaching, not medical diagnosis or treatment. We may message you on WhatsApp or email about this booking.';
 
   var html =
     '<div class="co-modal" role="dialog" aria-modal="true" aria-labelledby="coTitle">' +
