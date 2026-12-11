@@ -1506,7 +1506,9 @@ function calendarUrl() {
 // "Sunday, 10 January, 7 pm India time" / the same in Telugu. A date without a time prints the day only.
 function whenText(v, te) {
   const d = new Date(v);
-  const day = new Intl.DateTimeFormat(te ? 'te-IN' : 'en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long' }).format(d);
+  const fmt = (loc, o) => new Intl.DateTimeFormat(loc, { timeZone: 'Asia/Kolkata', ...o }).format(d);
+  // Telugu pages write English words in English letters: Telugu weekday, English month.
+  const day = te ? `${fmt('te-IN', { weekday: 'long' })}, ${fmt('en-IN', { day: 'numeric', month: 'long' })}` : fmt('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
   if (v.length === 10) return day;
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d);
   const h = Number(parts.find((x) => x.type === 'hour').value), mm = parts.find((x) => x.type === 'minute').value, h12 = h % 12 || 12;
