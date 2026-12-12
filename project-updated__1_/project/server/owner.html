@@ -379,7 +379,7 @@ ol.steps li.w::before{content:"\2026";color:var(--soft)}
       [h.crm ? 'y' : 'i', 'CRM (Zoho) connected', h.crm ? '' : 'Optional. Add the Zoho keys to switch it on.'],
       ['i', 'Timed customer emails: ' + (h.timedEmails ? 'on' : 'off'), h.timedEmails ? '' : 'Read the previews below, then set AUTO_EMAILS=on.'],
       ['i', 'Automation links (WhatsApp tool and others): ' + (h.hooks || 0), ''],
-      ['i', 'Prices showing: ' + (h.pricing === 'regular' ? 'regular' : 'year-end') + (h.pages2027 ? '' : ' (the 1 January pages are missing)'), '']
+      ['i', 'Prices showing: ' + (h.pricing === 'regular' || h.pricing === 'founding' ? 'founding (from 1 Jan)' : 'year-end') + (h.pages2027 ? '' : ' (the 1 January pages are missing)'), '']
     ];
     ul.textContent = '';
     rows.forEach(function (x) { var li = el('li', x[0], x[1]); if (x[2]) li.appendChild(el('small', '', x[2])); ul.appendChild(li); });

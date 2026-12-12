@@ -56,8 +56,10 @@ function writeJson(file, data) {
   fs.renameSync(tmp, file);
 }
 
-// Year-end prices run until 31 Dec 2026 (IST). From 1 Jan 2027 the regular prices (4x) are charged,
-// and the pages built for those prices (site-2027/) are served automatically.
+// Year-end prices run until 31 Dec 2026 (IST). From 1 Jan 2027 the consult and the programme move to the founding price
+// (decided 12 Dec 2026: consult 2,500, programme 30,000; first 50 clients, counted by hand), and the pages built for those
+// prices (site-2027/) are served automatically. The Root Plate Review (499) and the masterclass (99) keep their prices.
+// Later steps (4,000 / 45,000, then 60,000) are NOT scheduled: they happen only on the owner's word.
 const PRICE_RISE_AT = Date.parse(process.env.PRICE_RISE_AT || '2027-01-01T00:00:00+05:30');
 const afterRise = () => Date.now() >= PRICE_RISE_AT;
 
@@ -845,12 +847,12 @@ const PLANS = {
     assure: 'Full refund if you cancel before your assessment call.',
   },
 };
-// Regular prices are charged from PRICE_RISE_AT (set near the top of this file).
-const REGULAR_AMOUNTS = { masterclass: 396, 'root-plate-review': 1996, consult: 4000, 'root-cause-90': 60000 };
+// The founding prices are charged from PRICE_RISE_AT (set near the top of this file). Plans not listed keep their price.
+const RISE_AMOUNTS = { consult: 2500, 'root-cause-90': 30000 };
 for (const [id, plan] of Object.entries(PLANS)) {
   const yearEnd = plan.amount;
-  if (!REGULAR_AMOUNTS[id]) continue;
-  Object.defineProperty(plan, 'amount', { enumerable: true, get: () => (Date.now() >= PRICE_RISE_AT ? REGULAR_AMOUNTS[id] : yearEnd) });
+  if (!RISE_AMOUNTS[id]) continue;
+  Object.defineProperty(plan, 'amount', { enumerable: true, get: () => (Date.now() >= PRICE_RISE_AT ? RISE_AMOUNTS[id] : yearEnd) });
 }
 // Telugu text for the checkout on /te/ pages (DRAFT until Deepthi reviews).
 const OWNER_TEST_PLAN = { name: 'Owner test payment', amount: 1 }; // never listed; kept out of every count, alert, CRM sync and hook
@@ -1193,7 +1195,7 @@ app.get('/api/admin/abandoned', (req, res) => {
 // Plan list for the checkout modal (name/price shown = price charged)
 app.get('/api/plans', (req, res) => {
   const beforeRise = Date.now() < PRICE_RISE_AT;
-  const plans = Object.entries(PLANS).map(([id, p]) => ({ id, ...p, ...(beforeRise && REGULAR_AMOUNTS[id] ? { regular: REGULAR_AMOUNTS[id] } : {}), ...(PLANS_TE[id] ? { te: PLANS_TE[id] } : {}) }));
+  const plans = Object.entries(PLANS).map(([id, p]) => ({ id, ...p, ...(beforeRise && RISE_AMOUNTS[id] ? { regular: RISE_AMOUNTS[id] } : {}), ...(PLANS_TE[id] ? { te: PLANS_TE[id] } : {}) }));
   res.json({ ok: true, enabled: paymentsEnabled, emailOtp: REQUIRE_EMAIL_OTP, plans });
 });
 
@@ -1357,7 +1359,7 @@ function healthNow() {
   return {
     ok: true, payments: paymentsEnabled, webhook: Boolean(RAZORPAY_WEBHOOK_SECRET), email: Boolean(RESEND_API_KEY),
     emailFromSet: RESEND_FROM !== 'onboarding@resend.dev', notify: Boolean(process.env.NOTIFY_EMAIL), dataOutsideApp: !DATA_INSIDE_APP,
-    emailOtp: REQUIRE_EMAIL_OTP, unfinishedAlert: ABANDON_ON, timedEmails: AUTO_EMAILS, hooks: HOOKS.length, pricing: afterRise() ? 'regular' : 'year-end', pages2027: fs.existsSync(SITE_2027_DIR), crm: Boolean(zoho.enabled),
+    emailOtp: REQUIRE_EMAIL_OTP, unfinishedAlert: ABANDON_ON, timedEmails: AUTO_EMAILS, hooks: HOOKS.length, pricing: afterRise() ? 'founding' : 'year-end', pages2027: fs.existsSync(SITE_2027_DIR), crm: Boolean(zoho.enabled),
     emailFailures24h: mailFails.filter((t) => Date.now() - t < 24 * 60 * 60 * 1000).length, dailySummary: SUMMARY_ON && Boolean(process.env.NOTIFY_EMAIL) && !DATA_INSIDE_APP, ownerKey: Boolean(process.env.ADMIN_KEY), preview: Boolean(process.env.RENDER),
   };
 }
