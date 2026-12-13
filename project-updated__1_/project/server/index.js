@@ -769,6 +769,22 @@ app.post('/api/admin/erase', (req, res) => {
 const SCHEDULE_FILE = path.join(DATA_DIR, 'schedule.json');
 const SCHEDULE_KEYS = ['masterclass_en', 'masterclass_te', 'batch_en', 'batch_te', 'telugu_group'];
 const readSchedule = () => readJson(SCHEDULE_FILE, {});
+// 13 Dec 2026 (decided by the strategy session to carry out the owner's rule: no price on any public page): the dates are free text
+// from the CRM, so text that carries a price never reaches a page. The slot shows a neutral line instead ("Next date: ask us on WhatsApp").
+// Prices appear only in the pay pop-up. To undo: make schedulePublic() return its input.
+const PRICE_IN_TEXT = /₹|\b(?:rs|inr|usd|aed|gbp|eur)\.?\s*\d|[$£€]\s*\d|\d\s*(?:\/-|rs\b|inr\b|usd\b|aed\b|gbp\b|eur\b)|\brupees?\b|\b\d{1,3}(?:,\d{3})+\b|రూ\.?\s*\d|రూపాయ/i;
+const SCHEDULE_NO_PRICE = { en: 'ask us on WhatsApp', te: 'WhatsApp లో అడగండి' };
+function schedulePublic(raw) {
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v !== 'string' || !v) continue;
+    if (!PRICE_IN_TEXT.test(v)) { out[k] = v; continue; }
+    const lang = /_(en|te)$/.exec(k);
+    if (lang) out[k] = SCHEDULE_NO_PRICE[lang[1]];
+    else for (const l of ['en', 'te']) out[`${k}_${l}`] = SCHEDULE_NO_PRICE[l]; // a key with no language: each page picks its own
+  }
+  return out;
+}
 
 app.post('/api/crm/webhook', (req, res) => {
   const secret = process.env.CRM_WEBHOOK_SECRET;
@@ -782,7 +798,9 @@ app.post('/api/crm/webhook', (req, res) => {
   }
   sched.updatedAt = new Date().toISOString();
   writeJson(SCHEDULE_FILE, sched);
-  return res.json({ ok: true, schedule: sched });
+  const hidden = SCHEDULE_KEYS.filter((k) => sched[k] && PRICE_IN_TEXT.test(sched[k]));
+  if (hidden.length) console.warn(`CRM schedule text with a price is not shown on the pages: ${hidden.join(', ')}. Send dates only.`);
+  return res.json({ ok: true, schedule: sched, hidden });
 });
 
 app.get('/api/schedule', (req, res) => {
@@ -790,7 +808,7 @@ app.get('/api/schedule', (req, res) => {
   const s = readSchedule(), out = {};
   for (const k of SCHEDULE_KEYS) if (s[k]) out[k] = s[k];
   Object.assign(out, scheduleFromOwner()); // dates set on the /owner page win over text pushed from the CRM
-  res.json({ ok: true, schedule: out });
+  res.json({ ok: true, schedule: schedulePublic(out) });
 });
 
 app.get('/api/inquiries', (req, res) => {
@@ -1359,7 +1377,7 @@ function healthNow() {
   return {
     ok: true, payments: paymentsEnabled, webhook: Boolean(RAZORPAY_WEBHOOK_SECRET), email: Boolean(RESEND_API_KEY),
     emailFromSet: RESEND_FROM !== 'onboarding@resend.dev', notify: Boolean(process.env.NOTIFY_EMAIL), dataOutsideApp: !DATA_INSIDE_APP,
-    emailOtp: REQUIRE_EMAIL_OTP, unfinishedAlert: ABANDON_ON, timedEmails: AUTO_EMAILS, hooks: HOOKS.length, pricing: afterRise() ? 'founding' : 'year-end', pages2027: fs.existsSync(SITE_2027_DIR), crm: Boolean(zoho.enabled),
+    emailOtp: REQUIRE_EMAIL_OTP, unfinishedAlert: ABANDON_ON, timedEmails: AUTO_EMAILS, hooks: HOOKS.length, scheduleGuard: true, pricing: afterRise() ? 'founding' : 'year-end', pages2027: fs.existsSync(SITE_2027_DIR), crm: Boolean(zoho.enabled),
     emailFailures24h: mailFails.filter((t) => Date.now() - t < 24 * 60 * 60 * 1000).length, dailySummary: SUMMARY_ON && Boolean(process.env.NOTIFY_EMAIL) && !DATA_INSIDE_APP, ownerKey: Boolean(process.env.ADMIN_KEY), preview: Boolean(process.env.RENDER),
   };
 }
