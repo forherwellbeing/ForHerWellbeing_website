@@ -26,7 +26,6 @@
     '.co-modal h2{font-family:Playfair,Georgia,serif;color:var(--plum,#3B1530);font-weight:500;font-size:1.6rem;line-height:1.2;margin:0 34px 6px 0;}' +
     '.co-summary{color:var(--ink-soft,#6B655C);font-size:.95rem;margin:0 0 12px;}' +
     '.co-price{font-family:Playfair,Georgia,serif;color:var(--plum,#3B1530);font-size:1.7rem;margin-bottom:4px;}' +
-    '.co-rise{font-size:.82rem;color:var(--ink-soft,#6B655C);margin:0 0 6px;}' +
     '.co-note{font-size:.86rem;color:var(--ink-soft,#6B655C);margin:0 0 6px;}' +
     '.co-assure{font-size:.86rem;color:#2E6B3E;font-weight:600;margin:0 0 16px;}' +
     '.co-field{margin-bottom:13px;}' +
@@ -73,7 +72,7 @@
         '<p class="co-kicker">' + t('Secure checkout') + '</p>' +
         '<h2 id="coTitle"></h2>' +
         '<p class="co-summary"></p>' +
-        '<div class="co-price"></div><p class="co-rise"></p>' +
+        '<div class="co-price"></div>' +
         '<p class="co-note"></p><p class="co-assure"></p>' +
         '<div class="co-field"><label for="coName">' + t('Full name') + '</label><input id="coName" name="name" autocomplete="name" enterkeyhint="next" required></div>' +
         '<div class="co-field"><label for="coPhone">' + t('WhatsApp number') + ' <small>(' + t('We message you here') + ')</small></label><input id="coPhone" name="phone" type="tel" inputmode="tel" autocomplete="tel" enterkeyhint="next" required>' +
@@ -246,9 +245,6 @@
       form.querySelector('.co-summary').textContent = L.summary || '';
       var pe = form.querySelector('.co-price');
       pe.textContent = inr(plan.amount);
-      var deal = plan.regular && plan.regular > plan.amount;
-      if (deal) { var tag = document.createElement('span'); tag.textContent = TE ? 'Year-end price, December 31 వరకు' : 'Year-end price, until 31 Dec'; tag.style.cssText = 'display:inline-block;margin-left:10px;padding:2px 10px;border-radius:999px;background:#C98830;color:#fff;font:700 11px/1.7 Inter,sans-serif;vertical-align:middle'; pe.appendChild(tag); }
-      form.querySelector('.co-rise').textContent = deal ? (TE ? 'January 1, 2027 నుండి: ' : 'From 1 Jan 2027: ') + inr(plan.regular) : '';
       form.querySelector('.co-note').textContent = L.note || '';
       form.querySelector('.co-assure').textContent = L.assure || plan.assure || '';
       resetVerify();
