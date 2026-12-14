@@ -4,8 +4,8 @@ Automatic checks that run in GitHub's cloud (the Mac can be off) so that a bad c
 
 | When | What runs | How long |
 |---|---|---|
-| Every push to `main` | **This commit**: the code checks on exactly that commit (stand-in payments and email). **The live site**: waits up to 12 minutes for Hostinger to deploy, then checks the live site against the commit | about 3 minutes when the site itself did not change; up to about 14 when it did (Hostinger needs about 2 minutes to deploy). A first failure adds a 5-minute second look |
-| Every pull request into `main` | The code checks only | about 3 minutes |
+| Every push to `main` | **This commit**: the code checks on exactly that commit (stand-in payments and email). **The live site**: waits up to 12 minutes for Hostinger to deploy, then checks the live site against the commit | about 2.5 minutes when the site itself did not change; up to about 14 when it did (Hostinger needs about 2 minutes to deploy). A first failure adds a 5-minute second look |
+| Every pull request into `main` | The code checks only | about 2.5 minutes |
 | **Every day at 07:17 India time** (01:47 UTC) | The live site, read-only. Also checks that the live files still equal `main` | about 2 minutes |
 | By hand: Actions tab, Website QA, Run workflow | Either of the above, or a **self-test** that breaks a copy of the site on purpose to prove the alarm works | |
 
@@ -71,7 +71,7 @@ node run.js local --self-test all            # price, missing page, consent and 
 node run.js live  --self-test missing-page   # the live-site checks pointed at a broken local copy
 ```
 
-Each must exit with code 1 and list the broken rule. (`leads` breaks only the lead-to-client logic, which the live-site job does not test, so in GitHub only the code job turns red for that one.) In GitHub: Actions > Website QA > Run workflow > choose `self_test`. The run is named "Website QA SELF-TEST ..." and is red by design; its alert is only printed unless `send_alert` is ticked.
+Each must exit with code 1 and list the broken rule. (`leads` breaks only the lead-to-client logic, which the live-site job does not test, so in GitHub only the code job turns red for that one.) In GitHub: Actions > Website QA > Run workflow > choose `self_test`. The run is named "Website QA SELF-TEST ..." and is red by design; its alert is only printed unless `send_alert` is ticked. In a self-test the live job installs the site's own packages (the broken copy of the site has to start), and each job has a last guard step: if its checks never wrote a results file, the run says "SELF-TEST BROKEN" instead of passing a crash off as a planted fault being found. (The three self-test runs of 14 Dec, `all` twice and then `leads`, missed this: their live job crashed at start because those packages were not installed, so it turned red without having tested anything. Fixed the same day.)
 
 ## Running the checks by hand
 
@@ -99,7 +99,7 @@ Pushes with the deploy key normally may add `.github/workflows/`. If GitHub ever
 
 ## Cost and limits
 
-The code checks take about 3 minutes (2 before the lead-to-client tests were added on 14 Dec 2026) and the live-site checks about 2 minutes, billed per job and rounded up: roughly 7 runner minutes per push and 3 per day. Private repositories get 2,000 free minutes a month; 10 pushes a week plus the daily run use about 400. A newer push cancels the older run's wait. `GITHUB_TOKEN` has read access to the code, and write access to issues only in the alert job. If the GitHub account is ever renamed, change `forherwellbeing2025-design` in the three `if:` lines of the workflow (they stop the copy in the old public repo from running).
+Measured in GitHub on 14 Dec 2026 (run for `075a876`): the whole run 2 min 38 s, of which the code job 2 min 23 s (it was about 2 minutes before the lead-to-client tests were added), the live job 1 min 13 s and the alert job 9 s. Billed per job and rounded up that is roughly 6 runner minutes per push and 3 per day. Private repositories get 2,000 free minutes a month; 10 pushes a week plus the daily run use about 350. A newer push cancels the older run's wait. `GITHUB_TOKEN` has read access to the code, and write access to issues only in the alert job. If the GitHub account is ever renamed, change `forherwellbeing2025-design` in the three `if:` lines of the workflow (they stop the copy in the old public repo from running).
 
 ## Files
 

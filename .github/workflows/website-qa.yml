@@ -78,6 +78,16 @@ jobs:
       - name: Run the code checks
         run: node run.js local ${{ github.event_name == 'workflow_dispatch' && inputs.self_test != 'none' && format('--self-test {0}', inputs.self_test) || '' }}
         working-directory: ${{ env.PROJECT }}/qa
+      - name: Self-test only - the checks must have run to the end (a crash would look like a planted fault being found)
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.self_test != 'none'
+        env:
+          SELF_TEST: ${{ inputs.self_test }}
+        run: |
+          if [ ! -f "results/selftest-local-$SELF_TEST.json" ]; then
+            echo "::error::SELF-TEST BROKEN: the code checks never finished (no results file), so this run proves nothing. See the step 'Run the code checks' above."
+            exit 1
+          fi
+        working-directory: ${{ env.PROJECT }}/qa
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@v7
@@ -103,6 +113,10 @@ jobs:
       - name: Install the checks' packages
         run: npm ci
         working-directory: ${{ env.PROJECT }}/qa
+      - name: Install the site's packages (self-test only - the broken local copy of the site needs them to start)
+        if: github.event_name == 'workflow_dispatch' && inputs.self_test != 'none'
+        run: npm ci
+        working-directory: ${{ env.PROJECT }}
       - name: Remember the test browser between runs
         uses: actions/cache@v6
         with:
@@ -117,6 +131,16 @@ jobs:
         # After a push, Hostinger needs about two minutes to deploy: wait up to 12 minutes for the live files to equal this commit.
         # In a self-test the same live-site checks are pointed at a local copy broken on purpose; the real site is not contacted.
         run: node run.js live ${{ github.event_name == 'workflow_dispatch' && inputs.self_test != 'none' && format('--self-test {0}', inputs.self_test) || github.event_name == 'push' && '--wait-for-deploy 12' || '' }}
+        working-directory: ${{ env.PROJECT }}/qa
+      - name: Self-test only - the checks must have run to the end (a crash would look like a planted fault being found)
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.self_test != 'none'
+        env:
+          SELF_TEST: ${{ inputs.self_test }}
+        run: |
+          if [ ! -f "results/selftest-live-$SELF_TEST.json" ]; then
+            echo "::error::SELF-TEST BROKEN: the live-site checks never finished (no results file), so this run proves nothing. See the step 'Check the live site' above."
+            exit 1
+          fi
         working-directory: ${{ env.PROJECT }}/qa
       - name: Look again in 5 minutes (a short outage or a slow deploy should not raise an alarm)
         id: again
