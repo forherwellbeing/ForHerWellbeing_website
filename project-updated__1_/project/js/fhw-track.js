@@ -4,7 +4,8 @@
    so an ad platform cannot link a person to a condition.
    Microsoft Clarity (page-use recordings and heatmaps) is held to a stricter rule, because its terms for health
    sites forbid sensitive data: it loads ONLY on the short CLARITY_PAGE list of offer pages, never on a page about
-   a condition, never on a page with a form, and the Clarity project is set to Strict masking (all text hidden).
+   a condition, never on a page with a form, only for a visitor who said OK under the wording that names it
+   (fhw_consent_v), and the Clarity project is set to Strict masking (all text hidden).
    >>> IDs live here only. <<< */
 (function () {
   var CFG = {
@@ -21,6 +22,10 @@
   var CLARITY_PAGE = /^(index|programme|review|masterclass|about|abroad|root-plate|videos)$/.test(slug);
   var loaded = false;
   function consented() { try { return localStorage.getItem('fhw_cookie') === 'accepted'; } catch (e) { return false; } }
+  // Clarity was added on 14 Dec 2026. A visitor who said OK before then never saw it named, so their old
+  // "accepted" does not cover it: Clarity needs the OK given under the new wording (stored as fhw_consent_v).
+  var CLARITY_CONSENT = 'clarity-2026-12-14';
+  function clarityConsented() { try { return consented() && localStorage.getItem('fhw_consent_v') === CLARITY_CONSENT; } catch (e) { return false; } }
   // Without consent (or after it is withdrawn) Clarity must leave nothing behind on this site.
   function clearClarityCookies() {
     var host = location.hostname, bare = host.replace(/^www\./, '');
@@ -45,7 +50,7 @@
       s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');
       fbq('init', CFG.META_PIXEL_ID); fbq('track', 'PageView');
     }
-    if (CFG.CLARITY_ID && CLARITY_PAGE) {
+    if (CFG.CLARITY_ID && CLARITY_PAGE && clarityConsented()) {
       (function (c, l, a, r, i, t, y) {
         c[a] = c[a] || function () { (c[a].q = c[a].q || []).push(arguments); };
         t = l.createElement(r); t.async = 1; t.src = 'https://www.clarity.ms/tag/' + i;
@@ -90,12 +95,12 @@
       : '<div class="in"><p><strong>Your privacy choice.</strong> We use essential storage to run this site. With your OK, we also use Google Analytics and the Meta Pixel to measure visits and ads. On a few pages we also use Microsoft Clarity to see where people tap (it hides all text on screen). No health details are ever sent. <a href="/privacy-policy.html">Privacy Policy</a></p>' +
         '<div class="b"><button class="n" type="button">Essential only</button><button class="y" type="button">OK to analytics</button></div></div>';
     document.body.appendChild(d); document.body.classList.add('fhw-has-cookie');
-    function close(v) { try { localStorage.setItem('fhw_cookie', v); } catch (e) {} d.remove(); document.body.classList.remove('fhw-has-cookie'); if (v === 'accepted') load(); else clearClarityCookies(); }
+    function close(v) { try { localStorage.setItem('fhw_cookie', v); if (v === 'accepted') localStorage.setItem('fhw_consent_v', CLARITY_CONSENT); else localStorage.removeItem('fhw_consent_v'); } catch (e) {} d.remove(); document.body.classList.remove('fhw-has-cookie'); if (v === 'accepted') load(); else clearClarityCookies(); }
     d.querySelector('.y').onclick = function () { close('accepted'); };
     d.querySelector('.n').onclick = function () { close('essential'); };
   }
-  window.fhwCookieSettings = function () { try { localStorage.removeItem('fhw_cookie'); } catch (e) {} location.reload(); return false; };
+  window.fhwCookieSettings = function () { try { localStorage.removeItem('fhw_cookie'); localStorage.removeItem('fhw_consent_v'); } catch (e) {} location.reload(); return false; };
 
-  function init() { if (!consented()) clearClarityCookies(); banner(); load(); }
+  function init() { if (!clarityConsented()) clearClarityCookies(); banner(); load(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
