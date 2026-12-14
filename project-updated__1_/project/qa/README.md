@@ -4,9 +4,9 @@ Automatic checks that run in GitHub's cloud (the Mac can be off) so that a bad c
 
 | When | What runs | How long |
 |---|---|---|
-| Every push to `main` | **This commit**: the code checks on exactly that commit (stand-in payments and email). **The live site**: waits up to 12 minutes for Hostinger to deploy, then checks the live site against the commit | about 8 minutes |
-| Every pull request into `main` | The code checks only | about 6 minutes |
-| **Every day at 07:17 India time** (01:47 UTC) | The live site, read-only. Also checks that the live files still equal `main` | about 3 minutes |
+| Every push to `main` | **This commit**: the code checks on exactly that commit (stand-in payments and email). **The live site**: waits up to 12 minutes for Hostinger to deploy, then checks the live site against the commit | about 2 minutes when the site itself did not change; up to about 14 when it did (Hostinger needs about 2 minutes to deploy). A first failure adds a 5-minute second look |
+| Every pull request into `main` | The code checks only | about 2 minutes |
+| **Every day at 07:17 India time** (01:47 UTC) | The live site, read-only. Also checks that the live files still equal `main` | about 2 minutes |
 | By hand: Actions tab, Website QA, Run workflow | Either of the above, or a **self-test** that breaks a copy of the site on purpose to prove the alarm works | |
 
 The workflow is `.github/workflows/website-qa.yml`. It runs only in the private repo `forherwellbeing2025-design/forherwellbeing-website`. The checks never change the site: the live checks send GET requests only (the helper they use cannot send anything else), and the code checks run against a throwaway copy of the server with made-up keys and stand-ins for Razorpay and Resend (anything else that tries to leave the machine is refused).
@@ -62,6 +62,7 @@ npm ci
 node run.js local --self-test price          # a rupee price written into the programme page
 node run.js local --self-test missing-page   # the Telugu masterclass page deleted
 node run.js local --self-test consent        # Google and Meta loading before any choice
+node run.js local --self-test banner         # the privacy banner never showing
 node run.js local --self-test all
 node run.js live  --self-test missing-page   # the live-site checks pointed at a broken local copy
 ```
@@ -94,7 +95,7 @@ Pushes with the deploy key normally may add `.github/workflows/`. If GitHub ever
 
 ## Cost and limits
 
-About 8 minutes per push and 3 minutes per day on GitHub's free Linux runners (private repositories get 2,000 minutes a month; this uses roughly 600 at 10 pushes a week). A newer push cancels the older run's wait. `GITHUB_TOKEN` has read access to the code, and write access to issues only in the alert job. If the GitHub account is ever renamed, change `forherwellbeing2025-design` in the three `if:` lines of the workflow (they stop the copy in the old public repo from running).
+The code checks take about 2 minutes and the live-site checks about 2 minutes (measured on the first run in GitHub, 14 Dec 2026), billed per job and rounded up: roughly 6 runner minutes per push and 3 per day. Private repositories get 2,000 free minutes a month; 10 pushes a week plus the daily run use about 300. A newer push cancels the older run's wait. `GITHUB_TOKEN` has read access to the code, and write access to issues only in the alert job. If the GitHub account is ever renamed, change `forherwellbeing2025-design` in the three `if:` lines of the workflow (they stop the copy in the old public repo from running).
 
 ## Files
 

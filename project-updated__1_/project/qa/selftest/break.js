@@ -5,11 +5,12 @@
 //   price         a rupee price is written into the programme page (English and Telugu, both pricing versions)
 //   missing-page  a page the sitemap lists is deleted (the Telugu masterclass page)
 //   consent       the tracking script is changed so Google Analytics and the Meta pixel load before any choice
-//   all           the three together
+//   banner        the tracking script is changed so the privacy banner never shows (the check tries three times before it says so)
+//   all           price, missing-page and consent together
 const fs = require('fs');
 const path = require('path');
 
-const KINDS = ['price', 'missing-page', 'consent', 'all'];
+const KINDS = ['price', 'missing-page', 'consent', 'banner', 'all'];
 // Not copied: packages (linked instead), saved data, these checks, git, the unrelated tools folder.
 const SKIP = new Set(['node_modules', 'qa', 'data', 'tools', '.git', '.github', 'results']);
 
@@ -43,6 +44,10 @@ function breakConsent(dir) {
   replaceOnce(path.join(dir, 'site/js/fhw-track.js'), 'if (loaded || !consented()) return; loaded = true;', 'if (loaded) return; loaded = true;');
 }
 
+function breakBanner(dir) {
+  replaceOnce(path.join(dir, 'site/js/fhw-track.js'), 'function banner() {', 'function banner() { return;');
+}
+
 // Returns the path of the broken copy.
 function breakCopy(projectDir, dst, kind) {
   if (!KINDS.includes(kind)) throw new Error(`--self-test must be one of: ${KINDS.join(', ')}`);
@@ -50,6 +55,7 @@ function breakCopy(projectDir, dst, kind) {
   if (kind === 'price' || kind === 'all') breakPrice(dst);
   if (kind === 'missing-page' || kind === 'all') breakMissingPage(dst);
   if (kind === 'consent' || kind === 'all') breakConsent(dst);
+  if (kind === 'banner') breakBanner(dst);
   return dst;
 }
 

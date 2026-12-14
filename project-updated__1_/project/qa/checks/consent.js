@@ -17,6 +17,8 @@ const { scanText } = require('./telugu');
 
 const short = (arr, n = 5) => arr.slice(0, n).concat(arr.length > n ? ['... +' + (arr.length - n) + ' more'] : []);
 const hostOf = (u) => { try { return new URL(u).hostname; } catch (e) { return ''; } };
+const pathOf = (u) => { try { const x = new URL(u); return x.pathname + x.search.slice(0, 24); } catch (e) { return String(u).slice(0, 60); } };
+const NOT_NEEDED = ['image', 'media', 'font']; // the visits do not load these (saves time and bandwidth)
 const hostIn = (host, list) => list.some((d) => host === d || host.endsWith('.' + d));
 
 // The name of a page as the rules see it: "/te/pcos.html" -> "pcos", "/" and "/te/" -> "index".
@@ -31,11 +33,11 @@ async function launch() {
 }
 
 // One visit: a fresh browser profile, a stored choice (or none), optionally a click on the banner. Returns what happened.
-async function visit(browser, ctx, { path, seed = {}, cookies = false, click = null }) {
+async function visit(browser, ctx, { path, seed = {}, cookies = false, click = null, wantBanner = false }) {
   const own = new Set([new URL(ctx.base).hostname]);
   const prod = new URL(ctx.expect.canonicalHost).hostname;
   const context = await browser.newContext({ viewport: { width: 1000, height: 700 }, locale: 'en-IN', serviceWorkers: 'block' });
-  const third = [], writes = [], errors = [];
+  const third = [], writes = [], errors = [], net = [];
   try {
     await context.route('**/*', (route) => {
       const req = route.request();
@@ -44,7 +46,7 @@ async function visit(browser, ctx, { path, seed = {}, cookies = false, click = n
       const host = hostOf(url);
       if (own.has(host)) {
         if (!['GET', 'HEAD'].includes(req.method())) { writes.push(`${req.method()} ${url}`); return route.abort(); } // nothing is ever sent
-        if (['image', 'media', 'font'].includes(req.resourceType())) return route.abort(); // not needed, saves time and bandwidth
+        if (NOT_NEEDED.includes(req.resourceType())) return route.abort();
         return route.continue();
       }
       if (host === prod || host === 'forherwellbeing.com') return route.abort(); // a local copy never calls the live site
@@ -55,8 +57,16 @@ async function visit(browser, ctx, { path, seed = {}, cookies = false, click = n
     if (cookies) await context.addCookies([{ name: '_clck', value: 'abc', url: ctx.base }, { name: '_clsk', value: 'def', url: ctx.base }]);
     const page = await context.newPage();
     page.on('pageerror', (e) => errors.push(String((e && e.message) || e)));
+    // Why a script or style sheet of the site itself did not arrive (kept only to explain a failure, never a failure on its own).
+    page.on('requestfailed', (r) => { if (own.has(hostOf(r.url())) && r.method() === 'GET' && !NOT_NEEDED.includes(r.resourceType())) net.push(`${pathOf(r.url())} not delivered (${(r.failure() || {}).errorText || 'unknown'})`); });
+    page.on('response', (r) => { if (own.has(hostOf(r.url())) && !NOT_NEEDED.includes(r.request().resourceType()) && r.status() >= (r.request().resourceType() === 'document' ? 400 : 300)) net.push(`${pathOf(r.url())} answered HTTP ${r.status()}`); });
     let status = 0;
     try { const resp = await page.goto(ctx.base + path, { waitUntil: 'load', timeout: 30000 }); status = resp ? resp.status() : 0; } catch (e) { errors.push('page did not load: ' + e.message); }
+    // A page that should show the banner gets up to 4 seconds to do so (a far-away or busy machine is slower than a fixed 300 ms).
+    if (wantBanner) {
+      const carriesTracker = await page.evaluate(() => [...document.scripts].some((s) => /fhw-track\.js/.test(s.getAttribute('src') || ''))).catch(() => false);
+      if (carriesTracker) await page.waitForSelector('#fhw-cookie', { timeout: 4000 }).catch(() => {});
+    }
     await page.waitForTimeout(300);
     if (click) {
       const b = page.locator('#fhw-cookie .' + click);
@@ -70,13 +80,35 @@ async function visit(browser, ctx, { path, seed = {}, cookies = false, click = n
       defined: { gtag: typeof window.gtag, fbq: typeof window.fbq, clarity: typeof window.clarity, dataLayer: typeof window.dataLayer },
       clarityCalls: window.clarity && window.clarity.q ? JSON.stringify(Array.from(window.clarity.q, (a) => Array.from(a))) : null,
       text: document.body ? document.body.innerText : '',
-    })).catch((e) => { errors.push('could not read the page: ' + e.message); return { tracker: false, banner: false, bannerText: '', stored: null, ver: null, defined: {}, clarityCalls: null, text: '' }; });
+      readyState: document.readyState,
+      trackerEntry: performance.getEntriesByType('resource').filter((e) => /fhw-track/.test(e.name)).map((e) => `HTTP ${e.responseStatus || '?'} in ${Math.round(e.duration)} ms`).join(', ') || 'no request recorded',
+    })).catch((e) => { errors.push('could not read the page: ' + e.message); return { tracker: false, banner: false, bannerText: '', stored: null, ver: null, defined: {}, clarityCalls: null, text: '', readyState: '', trackerEntry: '' }; });
     const jar = (await context.cookies()).map((c) => c.name);
-    return { path, status, ...snap, third, writes, errors, clarityCookies: jar.filter((n) => n === '_clck' || n === '_clsk') };
+    return { path, status, ...snap, third, writes, errors, net, attempts: 1, earlier: [], clarityCookies: jar.filter((n) => n === '_clck' || n === '_clsk') };
   } finally {
     await context.close();
   }
 }
+
+// A visit that must show the banner is repeated (up to 3 tries, each in a fresh browser profile) when the page carries the tracker script but
+// no banner appeared: one script request that fails or is slow from a far-away runner must not raise an alarm. A banner that stays missing
+// on every try still fails, and a visit that needed a retry is reported as a warning so that it stays visible.
+async function visitWithRetry(browser, ctx, opts) {
+  const missing = (v) => v.tracker && (opts.click ? v.errors.some((e) => e.startsWith('no banner button')) : !v.banner);
+  const tries = [];
+  let v;
+  do {
+    if (tries.length) await new Promise((r) => setTimeout(r, 1500 * tries.length));
+    v = await visit(browser, ctx, { ...opts, wantBanner: true });
+    tries.push(v);
+  } while (tries.length < 3 && missing(v));
+  v.attempts = tries.length;
+  v.earlier = tries.slice(0, -1).map((t) => ({ net: t.net, tracker: t.trackerEntry }));
+  return v;
+}
+// What the browser saw of the tracker script, for the failure message.
+const why = (v) => ` (tracker script: ${v.trackerEntry || '?'}; page ${v.readyState || '?'}${v.net.length ? '; own requests: ' + short(v.net, 3).join(', ') : ''}${v.attempts > 1 ? `; tried ${v.attempts} times` : ''})`;
+const earlierText = (v) => v.earlier.map((e) => [`tracker ${e.tracker || '?'}`].concat(e.net).join(', ')).join(' | ');
 
 const STATES = (ver) => ({
   none: { seed: {} },
@@ -123,7 +155,7 @@ async function matrix(ctx, { states, pages, label }) {
   try {
     const cases = [];
     for (const state of states) for (const p of pages) cases.push({ state, p });
-    const rows = await pool(cases, 4, async ({ state, p }) => ({ state, p, v: await visit(browser, ctx, { path: p, seed: all[state].seed, cookies: true }) }));
+    const rows = await pool(cases, 4, async ({ state, p }) => ({ state, p, v: await (state === 'none' ? visitWithRetry : visit)(browser, ctx, { path: p, seed: all[state].seed, cookies: true }) }));
 
     const bad = {};
     const add = (title, msg) => { (bad[title] = bad[title] || []).push(msg); };
@@ -158,15 +190,17 @@ async function matrix(ctx, { states, pages, label }) {
       if (x.clarity && v.clarityCalls !== want) add('Clarity consent call wrong', `${where}: ${v.clarityCalls}`);
       if (!x.clarity && v.clarityCalls) add('tracker defined without consent', `${where}: Clarity was called without Clarity consent`);
       // Clarity's own cookies are cleared unless the visitor consented under the new wording; kept (not wrongly cleared) when they did.
-      if (!x.cookiesKept && v.clarityCookies.length) add('Clarity cookies not cleared', `${where}: ${v.clarityCookies.join(',')}`);
+      if (!x.cookiesKept && v.clarityCookies.length) add('Clarity cookies not cleared', `${where}: ${v.clarityCookies.join(',')}${why(v)}`);
       if (x.cookiesKept && v.clarityCookies.length !== 2) add('cookies wrongly cleared while consented', where);
-      if (v.banner !== x.banner) add(x.banner ? 'banner missing' : 'banner shown though a choice exists', where);
+      if (v.banner !== x.banner) add(x.banner ? 'banner missing' : 'banner shown though a choice exists', x.banner ? where + why(v) : where);
     }
 
     const rule = (title, okLabel) => rep.ok(!bad[title] || bad[title].length === 0, okLabel, short(bad[title] || [], 4));
     const n = (s) => rows.filter((r) => r.state === s).length;
     const has = (s) => states.includes(s);
     rep.section(`Consent (${label}): ${rows.length} page visits with the real js/fhw-track.js`);
+    const flaky = rows.filter((r) => r.v.attempts > 1 && r.v.banner).map((r) => `${r.p} [${r.state}]: ${earlierText(r.v)}`);
+    if (flaky.length) rep.warn(`${flaky.length} page visit(s) showed no banner on the first try and showed it on a retry (a script request failed or was slow)`, short(flaky, 4));
     if (has('none')) rule('Google request without consent', `no Google request before a choice (${n('none')} page visits)`);
     if (has('none')) rule('Meta request without consent', `no Meta request before a choice (${n('none')} page visits)`);
     if (has('none') || has('essential')) rule('Clarity without Clarity consent', `no Clarity request without Clarity consent (${rows.filter((r) => r.state !== 'accepted').length} visits: no choice, "Essential only", and an OK given under older wording)`);
@@ -216,10 +250,11 @@ async function clicks(ctx, flows) {
   const ver = (/CLARITY_CONSENT\s*=\s*'([^']+)'/.exec(trackerSrc) || [])[1];
   const browser = await launch();
   try {
-    const rows = await pool(flows, 3, async ([p, btn]) => ({ p, btn, v: await visit(browser, ctx, { path: p, cookies: true, click: btn }) }));
+    const rows = await pool(flows, 3, async ([p, btn]) => ({ p, btn, v: await visitWithRetry(browser, ctx, { path: p, cookies: true, click: btn }) }));
     const bad = [];
     for (const { p, btn, v } of rows) {
       const seen = classify(ctx, v.third, p), name = nameOf(p), where = `${p} click ${btn === 'y' ? '"OK to analytics"' : '"Essential only"'}`;
+      const before = bad.length;
       if (v.banner) bad.push(`${where}: banner still showing`);
       if (btn === 'n') {
         if (v.stored !== 'essential' || v.ver !== null) bad.push(`${where}: stored ${v.stored}/${v.ver}`);
@@ -232,8 +267,11 @@ async function clicks(ctx, flows) {
         if (seen.clarity !== expect.clarityPages.includes(name)) bad.push(`${where}: Clarity ${seen.clarity ? 'loaded on a page that is not allowed' : 'missing on an allowed page'}`);
       }
       for (const e of v.errors) bad.push(`${where}: ${e}`);
+      if (bad.length > before) bad.push(`${where}:${why(v)}`);
     }
-    rep.ok(bad.length === 0, `clicking the banner does what it says (${rows.length} flows: "Essential only" and "OK to analytics", English and Telugu, offer, condition and form pages)`, short(bad, 4));
+    const flaky = rows.filter((r) => r.v.attempts > 1 && !r.v.errors.some((e) => e.startsWith('no banner button'))).map((r) => `${r.p}: ${earlierText(r.v)}`);
+    if (flaky.length) rep.warn(`${flaky.length} banner click flow(s) needed a retry (the banner was not there on the first try)`, short(flaky, 4));
+    rep.ok(bad.length === 0, `clicking the banner does what it says (${rows.length} flows: "Essential only" and "OK to analytics", English and Telugu, offer, condition and form pages)`, short(bad, 8));
   } finally {
     await browser.close();
   }

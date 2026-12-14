@@ -28,7 +28,7 @@ on:
         description: 'Prove the checks work: break a COPY of the site on purpose inside this run (nothing is pushed, the live site is not touched). The run should turn RED.'
         type: choice
         default: none
-        options: [none, price, missing-page, consent, all]
+        options: [none, price, missing-page, consent, banner, all]
       send_alert:
         description: 'With a self-test: really send the alert (email if the alert key is set, and the GitHub issue). Off = the alert text is only printed in the log.'
         type: boolean
