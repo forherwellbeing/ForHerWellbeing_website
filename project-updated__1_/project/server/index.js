@@ -1385,6 +1385,9 @@ function healthNow() {
 app.get('/api/health', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const h = healthNow();
+  // ?diag=1 (14 Dec 2026): how the app sees a visitor behind the host's CDN, and which Node runs it. seenAs is the address the per-visitor limits use:
+  // it should be the visitor's own address, not a proxy shared by everyone.
+  if (req.query.diag) h.diag = { node: process.version, seenAs: req.ip, forwardedForEntries: String(req.get('x-forwarded-for') || '').split(',').filter(Boolean).length, trustProxy: app.get('trust proxy') };
   res.status(req.query.strict && !(h.payments && h.email && h.emailFromSet) ? 503 : 200).json(h);
 });
 
