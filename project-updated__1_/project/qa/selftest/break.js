@@ -6,11 +6,12 @@
 //   missing-page  a page the sitemap lists is deleted (the Telugu masterclass page)
 //   consent       the tracking script is changed so Google Analytics and the Meta pixel load before any choice
 //   banner        the tracking script is changed so the privacy banner never shows (the check tries three times before it says so)
-//   all           price, missing-page and consent together
+//   leads         the lead-to-client logic stops telling a doctor referral from a friend referral (the source of a woman comes out wrong)
+//   all           price, missing-page, consent and leads together (banner is separate: it would hide the consent break)
 const fs = require('fs');
 const path = require('path');
 
-const KINDS = ['price', 'missing-page', 'consent', 'banner', 'all'];
+const KINDS = ['price', 'missing-page', 'consent', 'banner', 'leads', 'all'];
 // Not copied: packages (linked instead), saved data, these checks, git, the unrelated tools folder.
 const SKIP = new Set(['node_modules', 'qa', 'data', 'tools', '.git', '.github', 'results']);
 
@@ -48,6 +49,10 @@ function breakBanner(dir) {
   replaceOnce(path.join(dir, 'site/js/fhw-track.js'), 'function banner() {', 'function banner() { return;');
 }
 
+function breakLeads(dir) {
+  replaceOnce(path.join(dir, 'server/leads.js'), "const base = s === 'referral' ?", "const base = s === 'referral-off' ?");
+}
+
 // Returns the path of the broken copy.
 function breakCopy(projectDir, dst, kind) {
   if (!KINDS.includes(kind)) throw new Error(`--self-test must be one of: ${KINDS.join(', ')}`);
@@ -56,6 +61,7 @@ function breakCopy(projectDir, dst, kind) {
   if (kind === 'missing-page' || kind === 'all') breakMissingPage(dst);
   if (kind === 'consent' || kind === 'all') breakConsent(dst);
   if (kind === 'banner') breakBanner(dst);
+  if (kind === 'leads' || kind === 'all') breakLeads(dst);
   return dst;
 }
 

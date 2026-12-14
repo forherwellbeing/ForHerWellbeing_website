@@ -22,12 +22,15 @@ function freePort() {
 }
 
 // pricing: 'year-end' | 'founding' forces the mode (by moving the rise date far into the future or the past); anything else keeps the real date.
-async function start({ projectDir, pricing, resultsDir }) {
+// env: extra settings for this one server (the lead-to-client test uses fast timers); the pricing mode and the test keys cannot be overridden.
+// secrets: made-up test keys to use instead of fresh random ones (the lead-to-client test runs four sites that must accept the same keys).
+// name: what the copy of the server log is called in the results folder (default: the pricing mode).
+async function start({ projectDir, pricing, resultsDir, env: extraEnv, secrets: given, name }) {
   const port = await freePort();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fhw-qa-server-'));
   const dataDir = path.join(tmp, 'data');
   fs.mkdirSync(dataDir);
-  const secrets = { adminKey: rand(16), rzpSecret: rand(12), webhookSecret: rand(12), crmKey: 'crm-test-key' };
+  const secrets = given || { adminKey: rand(16), rzpSecret: rand(12), webhookSecret: rand(12), crmKey: 'crm-test-key' };
   const logFile = path.join(tmp, 'server.log');
   const blockedLog = path.join(tmp, 'blocked.log');
   const env = {
@@ -37,6 +40,7 @@ async function start({ projectDir, pricing, resultsDir }) {
     RESEND_API_KEY: 're_local_test', RESEND_FROM: 'hello@forherwellbeing.com', NOTIFY_EMAIL: 'owner@example.test',
     ADMIN_KEY: secrets.adminKey, ABANDON_ALERT_MIN: '0.001', CRM_WEBHOOK_SECRET: secrets.crmKey,
   };
+  Object.assign(env, extraEnv || {}, { ADMIN_KEY: secrets.adminKey, RAZORPAY_KEY_SECRET: secrets.rzpSecret, RAZORPAY_WEBHOOK_SECRET: secrets.webhookSecret, CRM_WEBHOOK_SECRET: secrets.crmKey });
   if (pricing === 'year-end') env.PRICE_RISE_AT = '2999-01-01T00:00:00+05:30';
   if (pricing === 'founding') env.PRICE_RISE_AT = '2000-01-01T00:00:00+05:30';
 
@@ -66,7 +70,7 @@ async function start({ projectDir, pricing, resultsDir }) {
       process.removeListener('exit', killNow);
       if (!exited) { child.kill('SIGTERM'); for (let i = 0; i < 25 && !exited; i++) await sleep(100); if (!exited) killNow(); }
       try { fs.closeSync(logFd); } catch (e) { /* closed */ }
-      if (resultsDir) { try { fs.mkdirSync(resultsDir, { recursive: true }); fs.copyFileSync(logFile, path.join(resultsDir, `server-${pricing || 'now'}.log`)); } catch (e) { /* log copy is a courtesy */ } }
+      if (resultsDir) { try { fs.mkdirSync(resultsDir, { recursive: true }); fs.copyFileSync(logFile, path.join(resultsDir, `server-${name || pricing || 'now'}.log`)); } catch (e) { /* log copy is a courtesy */ } }
       try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* temp files */ }
     },
   };

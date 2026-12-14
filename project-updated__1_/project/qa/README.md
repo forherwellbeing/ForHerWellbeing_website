@@ -4,8 +4,8 @@ Automatic checks that run in GitHub's cloud (the Mac can be off) so that a bad c
 
 | When | What runs | How long |
 |---|---|---|
-| Every push to `main` | **This commit**: the code checks on exactly that commit (stand-in payments and email). **The live site**: waits up to 12 minutes for Hostinger to deploy, then checks the live site against the commit | about 2 minutes when the site itself did not change; up to about 14 when it did (Hostinger needs about 2 minutes to deploy). A first failure adds a 5-minute second look |
-| Every pull request into `main` | The code checks only | about 2 minutes |
+| Every push to `main` | **This commit**: the code checks on exactly that commit (stand-in payments and email). **The live site**: waits up to 12 minutes for Hostinger to deploy, then checks the live site against the commit | about 3 minutes when the site itself did not change; up to about 14 when it did (Hostinger needs about 2 minutes to deploy). A first failure adds a 5-minute second look |
+| Every pull request into `main` | The code checks only | about 3 minutes |
 | **Every day at 07:17 India time** (01:47 UTC) | The live site, read-only. Also checks that the live files still equal `main` | about 2 minutes |
 | By hand: Actions tab, Website QA, Run workflow | Either of the above, or a **self-test** that breaks a copy of the site on purpose to prove the alarm works | |
 
@@ -27,8 +27,11 @@ The workflow is `.github/workflows/website-qa.yml`. It runs only in the private 
 | Consent | In a real headless browser with the real `js/fhw-track.js` and the real pages, every third-party request is recorded and blocked (nothing ever reaches Google, Meta or Microsoft). No Google, Meta or Clarity request before a choice or after "Essential only"; Google and Meta after OK (Meta never on condition pages); **Clarity only on the 8 offer pages, English and Telugu, and only for a visitor who said OK under the new wording (`fhw_consent_v`)**; Clarity cookies deleted without Clarity consent; no other outside address except the ones listed in `expectations.json`; banner buttons do what they say; the privacy policy and the banner (English and Telugu) name every tool the script can load. On the live site only "no choice" and "Essential only" are tried |
 | Money path (this commit only) | `money/flow.js`: owner sign-in, leads, checkout, forged payment refused, webhook, receipts, Rs 1 owner test, unfinished-booking alert, lost-receipt flag, export and erase. Every plan is charged its amount |
 | Schedule guard (this commit only) | `money/schedule-check.js`: a date pushed from the CRM that carries a price never reaches a page; dates set on the owner page win |
+| Lead to client (this commit only) | `money/leads-unit.js`: the logic of `server/leads.js` on its own (where a woman came from, India working time and reply targets, one record per woman, the funnel by source, hostile values). `money/leadflow-check.js`: the whole flow on four test sites with fast timers (source capture, one record per woman, the funnel, the owner's step marks, the "log a woman" form and its export and erase, the stale-lead alert to the owner only, the review request: one only, honest, no price; every new switch OFF by default; a held-back kind stays held). Runs once per run, in the first pricing version |
 
-**Both pricing versions, every time.** The code checks run twice, once with the year-end prices and once with the founding prices (the server's rise date is moved), so the switch on 1 January is tested long before it happens.
+**Both pricing versions, every time.** The code checks run twice, once with the year-end prices and once with the founding prices (the server's rise date is moved), so the switch on 1 January is tested long before it happens. The lead-to-client checks run once (year-end prices), because they do not depend on prices except one amount, which is taken from the version under test.
+
+**Lead-to-client tests change together with the code.** The tests test the committed `server/leads.js` (and `server/index.js`), so a change to how a woman's source, reply time or funnel is worked out must edit `money/leads-unit.js` and `money/leadflow-check.js` in the same commit. Before pushing, run `node run.js local --only leads --modes year-end` (about 40 seconds). These two files are the maintained copies; the originals in `website-build/qa-harness/` are not run by GitHub. The check also fails when a script reports fewer checks than it should (a skipped part counts as a failure): the minimums are the two numbers in `checks/leads.js`.
 
 ## Reading a red run
 
@@ -63,11 +66,12 @@ node run.js local --self-test price          # a rupee price written into the pr
 node run.js local --self-test missing-page   # the Telugu masterclass page deleted
 node run.js local --self-test consent        # Google and Meta loading before any choice
 node run.js local --self-test banner         # the privacy banner never showing
-node run.js local --self-test all
+node run.js local --self-test leads --only leads --modes year-end   # a doctor referral no longer counted as Doctor
+node run.js local --self-test all            # price, missing page, consent and leads together (not banner)
 node run.js live  --self-test missing-page   # the live-site checks pointed at a broken local copy
 ```
 
-Each must exit with code 1 and list the broken rule. In GitHub: Actions > Website QA > Run workflow > choose `self_test`. The run is named "Website QA SELF-TEST ..." and is red by design; its alert is only printed unless `send_alert` is ticked.
+Each must exit with code 1 and list the broken rule. (`leads` breaks only the lead-to-client logic, which the live-site job does not test, so in GitHub only the code job turns red for that one.) In GitHub: Actions > Website QA > Run workflow > choose `self_test`. The run is named "Website QA SELF-TEST ..." and is red by design; its alert is only printed unless `send_alert` is ticked.
 
 ## Running the checks by hand
 
@@ -81,7 +85,7 @@ node run.js live                               # the live site, read-only; add -
 node run.js local                              # this checkout in a throwaway server; add --modes year-end to run one pricing version
 ```
 
-`--only` takes any of `drift, pages, seo, telugu, noprice, health, security, consent` (live) or those plus `money` (local). Results are written to `qa/results/` (JSON, plus the server logs); that folder is not committed. `QA_TIMINGS=1` prints how long each check took.
+`--only` takes any of `drift, pages, seo, telugu, noprice, health, security, consent` (live) or those plus `money` and `leads` (local). Results are written to `qa/results/` (JSON, plus the server logs); that folder is not committed. `QA_TIMINGS=1` prints how long each check took.
 
 Run `node run.js local` before pushing a change to pages, scripts or the server: it tests your working copy, not only the last commit.
 
@@ -95,7 +99,7 @@ Pushes with the deploy key normally may add `.github/workflows/`. If GitHub ever
 
 ## Cost and limits
 
-The code checks take about 2 minutes and the live-site checks about 2 minutes (measured on the first run in GitHub, 14 Dec 2026), billed per job and rounded up: roughly 6 runner minutes per push and 3 per day. Private repositories get 2,000 free minutes a month; 10 pushes a week plus the daily run use about 300. A newer push cancels the older run's wait. `GITHUB_TOKEN` has read access to the code, and write access to issues only in the alert job. If the GitHub account is ever renamed, change `forherwellbeing2025-design` in the three `if:` lines of the workflow (they stop the copy in the old public repo from running).
+The code checks take about 3 minutes (2 before the lead-to-client tests were added on 14 Dec 2026) and the live-site checks about 2 minutes, billed per job and rounded up: roughly 7 runner minutes per push and 3 per day. Private repositories get 2,000 free minutes a month; 10 pushes a week plus the daily run use about 400. A newer push cancels the older run's wait. `GITHUB_TOKEN` has read access to the code, and write access to issues only in the alert job. If the GitHub account is ever renamed, change `forherwellbeing2025-design` in the three `if:` lines of the workflow (they stop the copy in the old public repo from running).
 
 ## Files
 
@@ -103,8 +107,8 @@ The code checks take about 2 minutes and the live-site checks about 2 minutes (m
 run.js              the two suites (live, local) and their options
 expectations.json   the owner's rules, in one place
 lib/                report recorder, GET-only HTTP helper, HTML and sitemap readers, price patterns, throwaway-server starter
-checks/             pages, seo, telugu, noprice, health, security, drift, consent, money
-money/              flow.js, schedule-check.js (from website-build/qa-harness) and mock-net.js (stand-ins for Razorpay and Resend)
+checks/             pages, seo, telugu, noprice, health, security, drift, consent, money, leads
+money/              flow.js, schedule-check.js, leads-unit.js, leadflow-check.js (all four first written in website-build/qa-harness; THESE copies are the maintained ones) and mock-net.js (stand-ins for Razorpay and Resend)
 selftest/break.js   breaks a copy of the site on purpose
 alert/alert.js      email + GitHub issue
 ```
