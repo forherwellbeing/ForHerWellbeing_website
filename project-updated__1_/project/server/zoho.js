@@ -88,8 +88,22 @@ async function addTags(leadId, names) {
 
 // Where she came from (14 Dec 2026): a line in the lead's Description or note, and a tag such as fhw-src-instagram,
 // so the CRM can list and email by source. The words are the closed list in leads.js (the same as the owner page).
-const srcText = (r) => (r && r.source ? `Source: ${r.source}${r.sourceDetail ? ' (' + r.sourceDetail + ')' : ''}\nHow she heard: ${r.heard || '-'}${r.heardDetail ? ' (' + r.heardDetail + ')' : ''}` : '');
-const srcTag = (r) => (r && r.source ? [`fhw-src-${r.source}`] : []);
+const leadsLib = require('./leads');
+// A woman from a paid ad also gets her ad set and ad (fhw-adset-en-metro, fhw-ad-ae07), and any woman her city (fhw-city-hyderabad).
+// Zoho tag names are at most 25 characters; the longest of these is 22.
+const adOf = (r) => (r && r.source ? leadsLib.adInfo(r, { source: r.source }) : { adset: '', ad: '' });
+const cityOf = (r) => (r && r.city ? leadsLib.cleanCity(r.city) : '');
+const srcText = (r) => {
+  if (!r || !r.source) return '';
+  const ad = adOf(r), city = cityOf(r);
+  return `Source: ${r.source}${r.sourceDetail ? ' (' + r.sourceDetail + ')' : ''}\nHow she heard: ${r.heard || '-'}${r.heardDetail ? ' (' + r.heardDetail + ')' : ''}`
+    + (ad.adset || ad.ad ? `\nAd set: ${ad.adset || '-'}\nAd: ${ad.ad || '-'}` : '') + (city ? `\nCity: ${city}` : '');
+};
+const srcTag = (r) => {
+  if (!r || !r.source) return [];
+  const ad = adOf(r), city = cityOf(r);
+  return [`fhw-src-${r.source}`, ...(ad.adset ? [`fhw-adset-${ad.adset}`.slice(0, 25)] : []), ...(/^[a-z]{2}\d{2,3}$/i.test(ad.ad) ? [`fhw-ad-${ad.ad.toLowerCase()}`] : []), ...(city ? [`fhw-city-${city}`] : [])];
+};
 
 // Called after a contact form submission is saved.
 async function syncInquiry(inquiry) {
@@ -192,10 +206,10 @@ async function syncManualLead(lead) {
   const leadId = await upsertLead({
     ...splitName(lead.name),
     Phone: lead.phone,
-    Description: `Logged by hand\nSource: ${lead.source}${lead.sourceDetail ? ' (' + lead.sourceDetail + ')' : ''}\nLanguage: ${lead.language || '-'}\nFirst wrote: ${lead.at}`,
+    Description: `${lead.via === 'wavesflo' ? 'First WhatsApp message (logged by the WhatsApp tool)' : 'Logged by hand'}\n${srcText(lead)}\nLanguage: ${lead.language || '-'}\nFirst wrote: ${lead.at}`,
   }, ['Phone']);
   if (leadId) {
-    await addNote(leadId, 'Logged by hand', `${lead.note || '(no note)'}\nSource: ${lead.source}${lead.sourceDetail ? ' (' + lead.sourceDetail + ')' : ''}`);
+    await addNote(leadId, lead.via === 'wavesflo' ? 'First WhatsApp message' : 'Logged by hand', `${lead.note || '(no note)'}\nSource: ${lead.source}${lead.sourceDetail ? ' (' + lead.sourceDetail + ')' : ''}`);
     await addTags(leadId, ['fhw-manual', ...srcTag(lead), lead.language === 'Telugu' ? 'fhw-telugu' : 'fhw-english']);
   }
 }

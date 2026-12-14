@@ -22,6 +22,7 @@ main{max-width:760px;margin:0 auto;padding:14px 14px 60px}
 h2{font-size:1.02rem;margin:0 0 4px;color:var(--plum)}
 h2 .n{background:var(--plum-soft);color:var(--plum);border-radius:99px;padding:1px 9px;font-size:.82rem;margin-left:6px}
 .hint{color:var(--soft);font-size:.88rem;margin:0 0 10px}
+.subhead{font-size:.92rem;margin:16px 0 6px;color:var(--plum)}
 .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;margin:0 0 14px}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:11px;border:1px solid var(--plum);background:var(--plum);color:#fff;font:inherit;font-weight:600;font-size:.95rem;text-decoration:none;cursor:pointer}
 .btn.wa{background:var(--wa);border-color:var(--wa)}
@@ -137,6 +138,7 @@ table.funnel tr.tot td{font-weight:700;color:var(--plum)}
       <div class="scroll"><table class="funnel" id="funnel"></table></div>
       <div id="replyStats"></div>
       <div id="heardBox"></div>
+      <div id="adsBox"></div>
     </section>
 
     <section class="card" id="s-unfinished">
@@ -178,7 +180,15 @@ table.funnel tr.tot td{font-weight:700;color:var(--plum)}
         <label for="l-phone">Her WhatsApp number <small>(with the country code if she is outside India)</small></label>
         <input id="l-phone" type="tel" inputmode="tel" autocomplete="off" required>
         <label for="l-source">Where did she come from?</label>
-        <select id="l-source" required><option value="">Choose one</option></select>
+        <select id="l-source"><option value="">Choose one</option></select>
+        <label for="l-code">The code in her first message <small>(optional, like ROOT AE07: it tells us the ad, and then you need not choose above)</small></label>
+        <input id="l-code" maxlength="30" autocomplete="off" placeholder="ROOT AE07">
+        <div id="l-adset-box" hidden>
+          <label for="l-adset">Which ad set? <small>(only for a paid ad with no code)</small></label>
+          <select id="l-adset"><option value="">Not sure</option><option value="en-metro">English, metros</option><option value="te-hyd-blr">Telugu, Hyderabad and Bengaluru</option></select>
+        </div>
+        <label for="l-city">Her city <small>(optional)</small></label>
+        <select id="l-city"><option value="">Not asked yet</option><option value="hyderabad">Hyderabad</option><option value="bengaluru">Bengaluru</option><option value="mumbai">Mumbai</option><option value="pune">Pune</option><option value="chennai">Chennai</option><option value="delhi-ncr">Delhi NCR</option><option value="other">Another city in India</option><option value="abroad">Outside India</option></select>
         <label for="l-detail">Which post, video, doctor or event? <small>(optional)</small></label>
         <input id="l-detail" maxlength="80" autocomplete="off">
         <label for="l-note">What did she ask? <small>(a few words, no health details)</small></label>
@@ -361,7 +371,7 @@ table.funnel tr.tot td{font-weight:700;color:var(--plum)}
     if (w.length) {
       var past = w.filter(function (x) { return x.pastPromise; }).length;
       var who = w.slice(0, 4).map(function (x) { return (x.name || 'No name') + ' (' + x.label.toLowerCase() + ')'; }).join(', ') + (w.length > 4 ? ' and ' + (w.length - 4) + ' more' : '');
-      items.push([past ? 'bad' : 'warn', w.length + (w.length === 1 ? ' woman has' : ' women have') + ' waited longer than our reply target' + (past ? ', ' + past + ' past one working day.' : '.'), who + '. Reply on WhatsApp, then tap Done on her row.']);
+      items.push([past ? 'bad' : 'warn', w.length + (w.length === 1 ? ' woman has' : ' women have') + ' waited longer than our reply target' + (past ? ', ' + past + ' past our promise (one working day, or one hour for a woman from an ad).' : '.'), who + '. Reply on WhatsApp, then tap Done on her row.']);
     }
     box.textContent = '';
     items.forEach(function (x) {
@@ -505,9 +515,32 @@ table.funnel tr.tot td{font-weight:700;color:var(--plum)}
 
   // ---- the funnel by source ----
   function fmtMin(m) { return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : ''); }
+  // Paid ads (click-to-WhatsApp and tagged links): the same counts by ad set, by ad set and city, and by ad; plus where all women are.
+  function renderAds(f) {
+    var box = $('adsBox'); box.textContent = '';
+    function table(title, rows, first, cols) {
+      if (!rows || !rows.length) return;
+      box.appendChild(el('h3', 'subhead', title));
+      var wrap = el('div', 'scroll'), t = document.createElement('table'); t.className = 'funnel';
+      var hr = t.createTHead().insertRow(); [first].concat(cols.map(function (c) { return c[0]; })).forEach(function (h) { hr.appendChild(el('th', '', h)); });
+      var body = t.createTBody();
+      rows.forEach(function (r) {
+        var tr = body.insertRow(), c0 = el('td', '', r.label); if (r.revenue) c0.appendChild(el('small', 'rev', '₹' + (r.revenue / 100).toLocaleString('en-IN') + ' received'));
+        tr.appendChild(c0); cols.forEach(function (c) { tr.appendChild(el('td', '', String(r[c[1]] || 0))); });
+      });
+      wrap.appendChild(t); box.appendChild(wrap);
+    }
+    var cols = [['New', 'fresh'], ['Asked', 'question'], ['Check-ins', 'checkin'], ['Booked', 'booked'], ['Paid', 'paid']];
+    table('Paid ads, by ad set', f.adsets, 'Ad set', cols);
+    table('Paid ads, by ad set and city', f.matrix, 'Ad set, city', cols);
+    var ads = (f.campaigns || []).filter(function (r) { return /^ads-/.test(r.source); }).slice(0, 15).map(function (r) { return { label: r.ref + (r.adset ? ' (' + r.adset + ')' : ''), fresh: r.fresh, question: r.question, checkin: r.checkin, booked: r.booked, paid: r.paid, revenue: r.revenue }; });
+    table('Paid ads, by ad (the code after ROOT, or the campaign of the link)', ads, 'Ad', cols);
+    var cs = (f.cities || []);
+    if (cs.length) box.appendChild(el('p', 'hint', 'Where women are (all sources): ' + cs.map(function (x) { return x.label + ' ' + x.fresh; }).join(', ') + '. "City not asked yet" is every woman who has not told us.'));
+  }
   function renderFunnel() {
     var f = data.funnel && data.funnel[fwin], t = $('funnel'), box = $('replyStats'), hb = $('heardBox');
-    t.textContent = ''; box.textContent = ''; hb.textContent = '';
+    t.textContent = ''; box.textContent = ''; hb.textContent = ''; $('adsBox').textContent = '';
     if (!f) return;
     var head = t.createTHead().insertRow();
     ['Source', 'New', 'Asked', 'Check-ins', 'Started', 'Booked', 'Paid'].forEach(function (h) { head.appendChild(el('th', '', h)); });
@@ -521,11 +554,12 @@ table.funnel tr.tot td{font-weight:700;color:var(--plum)}
     }
     if (!f.rows.length) { var tr0 = body.insertRow(), td0 = el('td', '', 'Nobody yet in this time.'); td0.colSpan = 7; tr0.appendChild(td0); }
     else { f.rows.forEach(function (r) { line(r); }); line(f.total, 'tot'); }
+    renderAds(f);
     var s = f.replies, tg = data.targets || {};
     if (s && s.n) {
-      var bits = [s.n + (s.n === 1 ? ' woman wrote' : ' women wrote') + ' in this time.', s.replied + ' got a first reply' + (s.medianWorkMin != null ? ', typically after ' + fmtMin(s.medianWorkMin) + ' of working time' : '') + '.', s.onTime + ' of them within our ' + fmtMin(tg.replyMin || 120) + ' target.'];
+      var bits = [s.n + (s.n === 1 ? ' woman wrote' : ' women wrote') + ' in this time.', s.replied + ' got a first reply' + (s.medianWorkMin != null ? ', typically after ' + fmtMin(s.medianWorkMin) + ' of working time' : '') + '.', s.onTime + ' of them within target (' + fmtMin(tg.replyMin || 120) + ', or ' + fmtMin(tg.adsReplyMin || 15) + ' for a woman from an ad).'];
       if (s.waiting) bits.push(s.waiting + ' still waiting' + (s.overdue ? ', ' + s.overdue + ' past the target' : '') + '.');
-      if (s.brokenPromise) bits.push(s.brokenPromise + ' went past one working day.');
+      if (s.brokenPromise) bits.push(s.brokenPromise + ' went past our promise (' + fmtMin(tg.promiseMin || 600) + ', or ' + fmtMin(tg.adsPromiseMin || 60) + ' for a woman from an ad).');
       box.appendChild(el('p', 'hint', bits.join(' ')));
     }
     var tt = f.total || {};
@@ -577,6 +611,7 @@ table.funnel tr.tot td{font-weight:700;color:var(--plum)}
       ['i', 'Google review link for the review request: ' + (h.reviewLink ? 'set' : 'not set'), h.reviewLink ? '' : 'Add GBP_REVIEW_URL (the link from your Business Profile). Without it no review request is sent.'],
       ['i', 'Question "How did you hear about us?" on the forms: ' + (h.heardQuestion ? 'on' : 'off'), h.heardQuestion ? '' : 'Off. Switch on with HEARD_QUESTION=on when you are happy with the wording.'],
       ['i', 'Automation links (WhatsApp tool and others): ' + (h.hooks || 0), ''],
+      ['i', 'WhatsApp tool link (first messages and poll answers come in by themselves): ' + (h.wavesfloHook ? 'on' : 'off'), h.wavesfloHook ? 'A woman who writes on the connected number is logged with her source, and what she taps in the polls is added to her.' : 'Off. Women who write on WhatsApp are logged by hand below. To switch on, see CTWA-SOURCE-CAPTURE.md (WAVESFLO_SIGNING_SECRET).'],
       ['i', 'Prices showing: ' + (h.pricing === 'regular' || h.pricing === 'founding' ? 'founding (from 1 Jan)' : 'year-end') + (h.pages2027 ? '' : ' (the 1 January pages are missing)'), '']
     ];
     ul.textContent = '';
@@ -589,13 +624,15 @@ table.funnel tr.tot td{font-weight:700;color:var(--plum)}
     Array.prototype.forEach.call($('ftabs').children, function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
     renderFunnel();
   });
+  $('l-source').addEventListener('change', function () { $('l-adset-box').hidden = this.value !== 'ads-meta'; });
   $('lead').addEventListener('submit', function (ev) {
     ev.preventDefault();
     var m = $('leadMsg');
-    var body = { name: $('l-name').value.trim(), phone: $('l-phone').value.trim(), source: $('l-source').value, detail: $('l-detail').value.trim(), note: $('l-note').value.trim(), language: $('l-lang').value, at: $('l-at').value ? $('l-at').value.slice(0, 16) : '' };
+    var body = { name: $('l-name').value.trim(), phone: $('l-phone').value.trim(), source: $('l-source').value, code: $('l-code').value.trim(), city: $('l-city').value, adset: $('l-adset').value, detail: $('l-detail').value.trim(), note: $('l-note').value.trim(), language: $('l-lang').value, at: $('l-at').value ? $('l-at').value.slice(0, 16) : '' };
+    if (!body.source && !body.code) { m.className = 'msg bad'; m.textContent = 'Please choose where she came from, or type the code in her first message.'; return; }
     m.className = 'msg'; m.textContent = 'Saving...';
     api('/api/admin/lead', body).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { r: r, j: j }; }); }).then(function (x) {
-      if (x.r.ok && x.j.ok) { m.className = 'msg ok'; m.textContent = 'Saved. She is in the Questions list and counted in the funnel.'; $('lead').reset(); load(); }
+      if (x.r.ok && x.j.ok) { m.className = 'msg ok'; m.textContent = 'Saved. She is in the Questions list and counted in the funnel.'; $('lead').reset(); $('l-adset-box').hidden = true; load(); }
       else if (x.r.status === 404) show(false);
       else { m.className = 'msg bad'; m.textContent = x.j.error || 'Could not save.'; }
     }).catch(function () { m.className = 'msg bad'; m.textContent = 'Could not reach the site.'; });

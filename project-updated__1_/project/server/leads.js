@@ -58,6 +58,98 @@ function parseUtm(utm) {
   return { s: parts[0] || '', m: parts[1] || '', c: parts[2] || '' };
 }
 
+// ---- Paid ads, the first-message code and the city (14 Dec 2026, for click-to-WhatsApp ads) ----
+// A woman who taps a click-to-WhatsApp ad never opens the site, and the WhatsApp tool (WavesFlo, linked to the phone) does not pass Meta's
+// ad id along. So every ad carries its own code in the message she sends: "ROOT" and a token. A platform token says where a link sat (bio,
+// caption, channel); an ad token says which ad: "A", the ad-set letter, two digits. AE07 is English-metros ad 7, AT03 is Telugu ad 3.
+// The list of tokens lives in systems/boost-log.csv (column wa_code). Design: website-build/CTWA-SOURCE-CAPTURE.md.
+const ADSETS = { 'en-metro': 'English, metros', 'te-hyd-blr': 'Telugu, Hyderabad and Bengaluru' };
+const AD_LETTER = { e: 'en-metro', t: 'te-hyd-blr' };
+const PLATFORM_CODE = { ig: 'instagram', yt: 'youtube', fb: 'facebook', li: 'linkedin', wc: 'whatsapp', site: 'direct' };
+const CITIES = { hyderabad: 'Hyderabad', bengaluru: 'Bengaluru', mumbai: 'Mumbai', pune: 'Pune', chennai: 'Chennai', 'delhi-ncr': 'Delhi NCR', other: 'Another city', abroad: 'Outside India' };
+const CITY_WORDS = [
+  [/hyderabad|secunderabad|cyberabad|\bhyd\b|హైదరాబాద్/, 'hyderabad'],
+  [/bengaluru|bangalore|\bblr\b|బెంగళూరు/, 'bengaluru'],
+  [/mumbai|bombay|thane|ముంబై/, 'mumbai'],
+  [/\bpune\b|pimpri|chinchwad|పుణె/, 'pune'],
+  [/chennai|madras|చెన్నై/, 'chennai'],
+  [/delhi|gurgaon|gurugram|noida|ghaziabad|faridabad|\bncr\b|ఢిల్లీ/, 'delhi-ncr'],
+];
+// A city the way a form or a person writes it ("Bangalore", "Hyderabad, Telangana") or one of our keys. '' when empty, 'other' when not one of ours.
+function cleanCity(v) {
+  const s = str(v).toLowerCase().replace(/[^a-z0-9ఀ-౿ -]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!s) return '';
+  if (own(CITIES, s) !== undefined) return s;
+  if (/outside india|abroad|overseas|india బయట|\busa\b|\buk\b|\buae\b|dubai|singapore|london|canada|australia|germany/.test(s)) return 'abroad';
+  for (const [re, key] of CITY_WORDS) if (re.test(s)) return key;
+  return 'other';
+}
+function normCode(t) {
+  const c = str(t).toLowerCase();
+  if (own(PLATFORM_CODE, c) !== undefined) return c.toUpperCase();
+  return /^a[a-z]\d{2,3}$/.test(c) ? c.toUpperCase() : '';
+}
+// The code in a woman's first WhatsApp message: "ROOT IG", "root-ae07", "ROOT AE 07". Returns the token ("IG", "AE07") or ''.
+// ROOT must come first, so "at 07" in a sentence is never an ad code.
+function codeFromMessage(text) {
+  // Every "root ..." in the first 400 characters is tried in turn, so "the root of my problem is PCOS. ROOT AE07" still gives AE07.
+  const re = /\broot[\s:._-]*([a-z]{1,4})[\s._-]?(\d{0,3})(?![a-z0-9])/gi, s = str(text).slice(0, 400);
+  let m;
+  while ((m = re.exec(s))) { const c = normCode(m[1] + m[2]); if (c) return c; }
+  return '';
+}
+// A code as the owner types it ("AE07", "ae 07", "ROOT AE07", "IG"), or a whole message. Returns the token or ''.
+function cleanCode(v) {
+  const s = str(v).trim().slice(0, 80);
+  if (!s) return '';
+  const bare = /^(?:root[\s:._-]*)?([a-z]{1,4})[\s._-]?(\d{0,3})$/i.exec(s);
+  return (bare && normCode(bare[1] + bare[2])) || codeFromMessage(s);
+}
+// What a token says: { source, adset, ad } (ad is the token for an ad, '' for a platform), or null when it is not a token.
+function codeInfo(token) {
+  const c = str(token).toLowerCase();
+  if (own(PLATFORM_CODE, c) !== undefined) return { source: PLATFORM_CODE[c], adset: '', ad: '' };
+  const m = /^a([a-z])(\d{2,3})$/.exec(c);
+  return m ? { source: 'ads-meta', adset: own(AD_LETTER, m[1]) || '', ad: c.toUpperCase() } : null;
+}
+// An ad set as a short name: lower-case letters, digits and single hyphens ("en-metro"). '' when it is not one.
+function cleanAdset(v) { const s = tag(v, 24); return s.length >= 2 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s) ? s : ''; }
+// utm_campaign of a paid link: ad_<yymm>_<adset>_<video_id> (content-calendar/test-loop-and-boost-rule.md, section 5).
+function adFromCampaign(c) {
+  const m = /^ad_(\d{4})_([a-z0-9]+(?:-[a-z0-9]+)*)_([a-z0-9._-]{1,40})$/.exec(str(c));
+  return m ? { yymm: m[1], adset: m[2], video: m[3] } : null;
+}
+// The tags a record carries, whichever way it was saved: { s, m, c, t, ... }.
+function attrOf(r) {
+  const x = r || {};
+  return x.attr && typeof x.attr === 'object' && !Array.isArray(x.attr) ? x.attr : { ...parseUtm(x.utm), gc: 0, fb: 0, t: '' };
+}
+// Which ad set and which ad a woman came from. Only a woman from a paid source has one. ad is the ad's token, or for a link the whole utm_campaign.
+function adInfo(rec, src) {
+  const r = rec || {};
+  if (!src || !/^ads-/.test(src.source)) return { adset: '', ad: '' };
+  let adset = cleanAdset(r.adset), ad = '';
+  const ci = codeInfo(r.code);
+  if (ci && ci.ad) { ad = ci.ad; adset = adset || ci.adset; }
+  const camp = adFromCampaign(attrOf(r).c);
+  if (camp) { adset = adset || camp.adset; ad = ad || str(attrOf(r).c); }
+  return { adset, ad };
+}
+// The two one-tap polls the WhatsApp tool sends. The site reads an answer by its question and by words in the option, in English and Telugu,
+// so the exact option texts in CTWA-SOURCE-CAPTURE.md and a re-worded option both work. Returns { heard } or { city } or null.
+const heardFromText = (s) => /instagram/.test(s) ? 'instagram' : /facebook/.test(s) ? 'facebook' : /youtube/.test(s) ? 'youtube' : /linkedin/.test(s) ? 'linkedin'
+  : /whatsapp|వాట్సాప్/.test(s) ? 'whatsapp' : /maps|business profile/.test(s) ? 'maps' : /chatgpt|gemini|perplexity|claude|\bai\b/.test(s) ? 'ai'
+  : /google|search/.test(s) ? 'search' : /friend|family|ఫ్రెండ్|ఫ్యామిలీ/.test(s) ? 'friend' : /doctor|డాక్టర్/.test(s) ? 'doctor'
+  : /workshop|event|talk|stall|camp|seminar|webinar/.test(s) ? 'event' : 'other';
+function pollAnswer(question, selected) {
+  const q = str(question).toLowerCase();
+  const pick = str(Array.isArray(selected) ? selected[0] : selected).toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!pick) return null;
+  if (/how did you (find|hear)|ఎలా తెలిసింది/.test(q)) return { heard: heardFromText(pick) };
+  if (/which city|city are you|ఏ city|ఏ సిటీ|ఏ నగరం/.test(q)) return { city: cleanCity(pick) };
+  return null;
+}
+
 // body: a request body that may carry attr {s,m,c,t,lp,gc,fb} (new pages), utm (older pages), heard, heardDetail.
 function cleanAttr(body) {
   const b = body || {};
@@ -87,10 +179,12 @@ function channelFromUtm(s, m) {
 // Returns { source, how: 'link' | 'self' | 'click' | 'direct', detail }.
 function resolveSource(x) {
   const r = x || {};
-  const a = r.attr && typeof r.attr === 'object' && !Array.isArray(r.attr) ? r.attr : { ...parseUtm(r.utm), gc: 0, fb: 0, t: '' };
+  const a = attrOf(r);
   const fromLink = channelFromUtm(str(a.s), str(a.m));
   const heard = HEARD.includes(r.heard) ? r.heard : '';
   if (fromLink && fromLink !== 'other') return { source: fromLink, how: 'link', detail: [a.m, a.c, a.t].filter(Boolean).join(' / ') };
+  const ci = codeInfo(r.code); // the code in her first WhatsApp message counts like a tagged link (ROOT SITE says only "from our site": no source)
+  if (ci && ci.source !== 'direct') return { source: ci.source, how: 'code', detail: 'ROOT ' + str(r.code).toUpperCase() };
   if (a.gc) return { source: 'ads-google', how: 'click', detail: 'Google click id' };
   if (heard) return { source: heard, how: 'self', detail: plain(r.heardDetail, 80) };
   if (fromLink) return { source: 'other', how: 'link', detail: [a.s, a.m, a.c].filter(Boolean).join(' / ') };
@@ -160,15 +254,24 @@ function workMsBetween(a, b, cfg) {
 }
 
 // env: REPLY_TARGET_MIN (2 working hours), UNFINISHED_TARGET_MIN, PAID_TARGET_MIN, BOOK_TARGET_MIN (a paid consult needs a time), REPLY_BREACH_MIN (the promise on the site: one working day).
+// ADS_REPLY_TARGET_MIN / ADS_REPLY_BREACH_MIN: a woman who came from a paid ad is worth answering fast (the ad plan's stop rule is one hour; 15 minutes is its goal).
 function targets(env) {
   const e = env || {};
   const n = (v, d) => (Number(v) > 0 ? Number(v) : d);
-  return { reply: n(e.REPLY_TARGET_MIN, 120), unfinished: n(e.UNFINISHED_TARGET_MIN, 60), paid: n(e.PAID_TARGET_MIN, 120), book: n(e.BOOK_TARGET_MIN, 600), breach: n(e.REPLY_BREACH_MIN, 600) };
+  return { reply: n(e.REPLY_TARGET_MIN, 120), unfinished: n(e.UNFINISHED_TARGET_MIN, 60), paid: n(e.PAID_TARGET_MIN, 120), book: n(e.BOOK_TARGET_MIN, 600), breach: n(e.REPLY_BREACH_MIN, 600),
+    adsReply: n(e.ADS_REPLY_TARGET_MIN, 15), adsBreach: n(e.ADS_REPLY_BREACH_MIN, 60) };
+}
+// The reply target in minutes for one kind of row and one source (a question or check-in from a paid ad has the tighter one).
+const isAdRow = (kind, source) => /^ads-/.test(str(source)) && (kind === 'question' || kind === 'checkin');
+function targetMin(kind, source, tg) {
+  const ad = isAdRow(kind, source);
+  return kind === 'unfinished' ? tg.unfinished : kind === 'book' ? tg.book : kind === 'paid' ? tg.paid : ad ? tg.adsReply : tg.reply;
 }
 // When a first human reply is due, and when the one-working-day promise is broken. startMs: when her clock starts.
-function dueFor(kind, startMs, cfg, tg) {
-  const due = addWorkMs(startMs, (kind === 'unfinished' ? tg.unfinished : kind === 'paid' ? tg.paid : tg.reply) * MIN, cfg);
-  const breach = kind === 'unfinished' ? null : addWorkMs(startMs, tg.breach * MIN, cfg);
+function dueFor(kind, startMs, cfg, tg, source) {
+  const ad = isAdRow(kind, source);
+  const due = addWorkMs(startMs, (kind === 'unfinished' ? tg.unfinished : kind === 'paid' ? tg.paid : ad ? tg.adsReply : tg.reply) * MIN, cfg);
+  const breach = kind === 'unfinished' ? null : addWorkMs(startMs, (ad ? tg.adsBreach : tg.breach) * MIN, cfg);
   return { due, breach };
 }
 
@@ -181,7 +284,9 @@ function buildPeople(data) {
     const t = Date.parse(at);
     if (!Number.isFinite(t)) return;
     const phone = normalisePhone(x.phone), email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(x.email || '').trim()) ? String(x.email).trim().toLowerCase() : '';
-    ev.push({ kind, t, name: String(x.name || '').trim(), phone: phone || '', email, src: sourceOf(x), heard: HEARD.includes(x.heard) ? x.heard : '', ...(extra || {}) });
+    const src = sourceOf(x), a = attrOf(x);
+    ev.push({ kind, t, name: String(x.name || '').trim(), phone: phone || '', email, src, ad: adInfo(x, src), utm: { s: str(a.s), m: str(a.m), c: str(a.c), t: str(a.t) },
+      code: codeInfo(x.code) ? str(x.code).toUpperCase() : '', city: x.city ? cleanCity(x.city) : '', heard: HEARD.includes(x.heard) ? x.heard : '', ...(extra || {}) });
   };
   for (const x of d.intake || []) add('question', x.submittedAt, x);
   for (const x of d.inquiries || []) add('question', x.submittedAt, x);
@@ -222,6 +327,7 @@ function buildPeople(data) {
     const first = known || list[0];
     const named = [...list].reverse().find((e) => e.name);
     const heardEv = list.find((e) => e.heard);
+    const cityEv = [...list].reverse().find((e) => e.city);
     const stage = {}, revenue = [];
     for (const e of list) {
       (stage[e.kind] = stage[e.kind] || []).push(e.t);
@@ -230,7 +336,18 @@ function buildPeople(data) {
     people.push({
       name: named ? named.name : '', phone: (list.find((e) => e.phone) || {}).phone || '', email: (list.find((e) => e.email) || {}).email || '',
       firstAt: list[0].t, source: first.src.source, how: first.src.how, detail: first.src.detail, heard: heardEv ? heardEv.heard : '', heardAt: heardEv ? heardEv.t : 0, stage, revenue,
+      adset: first.ad.adset, ad: first.ad.ad, utm: first.utm, code: first.code, city: cityEv ? cityEv.city : '',
     });
+  }
+  // What she tapped in the two WhatsApp polls (d.answers: phone -> { heard, heardAt, city }). An answer never makes a woman by itself: it
+  // only adds to a woman we already have. Her own city answer is the latest word; a "how did you find us" answer only fills a source gap.
+  const answers = d.answers && typeof d.answers === 'object' && !Array.isArray(d.answers) ? d.answers : {};
+  for (const p of people) {
+    const a = p.phone ? own(answers, p.phone) : undefined;
+    if (!a || typeof a !== 'object') continue;
+    if (a.city && own(CITIES, str(a.city)) !== undefined) p.city = a.city;
+    if (!p.heard && HEARD.includes(a.heard)) { p.heard = a.heard; p.heardAt = Date.parse(a.heardAt) || p.firstAt; }
+    if (p.source === 'direct' && p.heard) { p.source = p.heard; p.how = 'self'; p.detail = ''; }
   }
   return people.sort((a, b) => a.firstAt - b.firstAt);
 }
@@ -254,7 +371,34 @@ function funnel(people, from, to) {
   const list = [...rows.values()].sort((a, b) => b.paid - a.paid || b.question - a.question || b.fresh - a.fresh || a.label.localeCompare(b.label));
   const total = { source: 'total', label: 'All women', fresh: 0, revenue: 0, ...Object.fromEntries(STAGES.map((s) => [s, 0])) };
   for (const r of list) for (const k of Object.keys(total)) if (typeof total[k] === 'number') total[k] += r[k];
-  return { from, to, rows: list, total, heard: Object.entries(heard).sort((a, b) => b[1] - a[1]).map(([key, n]) => ({ key, label: own(CHANNELS, key) || str(key), n })) };
+  // The same counts cut four more ways, for the paid-ads numbers (cost per consult booked by ad set and city, and by ad):
+  const paid = (p) => /^ads-/.test(p.source);
+  const adsets = cut(people, from, to, (p) => (paid(p) ? { key: p.adset || 'unknown', label: own(ADSETS, p.adset) || (p.adset ? p.adset : 'Ad set not known') } : null));
+  const cities = cut(people, from, to, (p) => ({ key: p.city || 'unknown', label: own(CITIES, p.city) || 'City not asked yet' }));
+  const matrix = cut(people, from, to, (p) => (paid(p) ? { key: (p.adset || 'unknown') + '|' + (p.city || 'unknown'), adset: p.adset || 'unknown', city: p.city || 'unknown',
+    label: (own(ADSETS, p.adset) || p.adset || 'Ad set not known') + ' · ' + (own(CITIES, p.city) || 'city not asked yet') } : null));
+  // One row per ad token (a click-to-WhatsApp ad), per paid campaign string, or per organic campaign or first-message code. Keyed by source too.
+  const campaigns = cut(people, from, to, (p) => {
+    const k = paid(p) ? (p.ad || p.utm.c) : (p.utm.c || p.code);
+    if (!k) return null;
+    return { key: p.source + '|' + k, source: p.source, ref: k, kind: k === p.utm.c ? 'campaign' : 'code', adset: p.adset || '', label: k };
+  });
+  return { from, to, rows: list, total, adsets, cities, matrix, campaigns, heard: Object.entries(heard).sort((a, b) => b[1] - a[1]).map(([key, n]) => ({ key, label: own(CHANNELS, key) || str(key), n })) };
+}
+// Women first seen or active in [from, to), counted by step, grouped by keyOf(person) -> null (skip) or { key, ...labels } (kept on the row).
+function cut(people, from, to, keyOf) {
+  const rows = new Map(), inWin = (t) => t >= from && t < to;
+  for (const p of people) {
+    if (!Object.values(p.stage).some((ts) => ts.some(inWin))) continue;
+    const k = keyOf(p);
+    if (!k) continue;
+    if (!rows.has(k.key)) rows.set(k.key, { ...k, fresh: 0, revenue: 0, ...Object.fromEntries(STAGES.map((s) => [s, 0])) });
+    const r = rows.get(k.key);
+    if (inWin(p.firstAt)) r.fresh++;
+    for (const s of STAGES) if ((p.stage[s] || []).some(inWin)) r[s]++;
+    for (const x of p.revenue) if (inWin(x.t)) r.revenue += x.amount;
+  }
+  return [...rows.values()].sort((a, b) => b.paid - a.paid || b.booked - a.booked || b.question - a.question || b.fresh - a.fresh || String(a.label).localeCompare(String(b.label)));
 }
 
 // ---- How fast women got a first human reply ----
@@ -280,5 +424,6 @@ function replyStats(rows, from, to, now, cfg) {
 
 module.exports = {
   CHANNELS, HEARD, cleanAttr, resolveSource, sourceOf, channelFromUtm, normalisePhone,
-  workConfig, addWorkMs, workMsBetween, targets, dueFor, buildPeople, funnel, replyStats, STAGES,
+  ADSETS, CITIES, cleanCity, cleanCode, codeFromMessage, codeInfo, cleanAdset, adFromCampaign, adInfo, pollAnswer,
+  workConfig, addWorkMs, workMsBetween, targets, targetMin, isAdRow, dueFor, buildPeople, funnel, replyStats, STAGES,
 };

@@ -252,7 +252,7 @@ function emit(event, d) {
 // "Instagram (link: bio / link-in-bio)", "Doctor or clinic (she said: Dr Rao)", "Direct or unknown".
 function sourceLine(rec) {
   const s = leads.sourceOf(rec || {});
-  const how = { link: 'link', self: 'she said', click: 'click id', manual: 'logged by hand' }[s.how] || '';
+  const how = { link: 'link', code: 'first-message code', chat: 'WhatsApp, no code', self: 'she said', click: 'click id', manual: 'logged by hand' }[s.how] || '';
   const said = rec && rec.heard && rec.heard !== s.source ? `; she also said: ${leads.CHANNELS[rec.heard] || rec.heard}${rec.heardDetail ? ' (' + rec.heardDetail + ')' : ''}` : '';
   return (leads.CHANNELS[s.source] || s.source) + (how ? ` (${how}${s.detail ? ': ' + s.detail : ''})` : '') + said;
 }
@@ -762,18 +762,30 @@ app.post('/api/admin/erase', (req, res) => {
   if (!phone && !email) return res.status(400).json({ ok: false, error: 'Send a phone or an email.' });
   const hit = (r) => (phone && r.phone === phone) || (email && normalizeEmail(r.email) === email);
   const removed = {};
+  const phones = new Set(phone ? [phone] : []); // her number, and any number on the rows her email removes
   const studyIds = readJson(CHECKIN_FILE, []).filter(hit).map((r) => r.studyId).filter(Boolean);
   for (const [name, file] of [['checkins', CHECKIN_FILE], ['intake', INTAKE_FILE], ['inquiries', INQUIRIES_FILE], ['leads', LEADS_FILE], ['manual', MANUAL_FILE]]) {
     const rows = readJson(file, []);
+    rows.filter(hit).forEach((r) => { const p = normalisePhone(r.phone); if (p) phones.add(p); });
     const keep = rows.filter((r) => !hit(r));
     removed[name] = rows.length - keep.length;
     if (removed[name]) writeJson(file, keep);
+  }
+  if (phones.size) { // what she tapped in the WhatsApp polls; and, when the WavesFlo link is on, a one-way fingerprint of her number so her next message does not log her again
+    const ans = readAnswers();
+    removed.answers = 0;
+    for (const p of phones) {
+      if (Object.hasOwn(ans, p)) { delete ans[p]; removed.answers++; }
+      waKnown.delete(p);
+      if (WAVESFLO_SECRET) rememberErased(p);
+    }
+    if (removed.answers) writeJson(ANSWERS_FILE, ans);
   }
   const research = readJson(RESEARCH_FILE, []);
   const keepR = research.filter((r) => !studyIds.includes(r.studyId));
   removed.research = research.length - keepR.length;
   if (removed.research) writeJson(RESEARCH_FILE, keepR);
-  return res.json({ ok: true, removed, note: 'Paid orders are kept as payment records. Remove the lead from the CRM by hand.' });
+  return res.json({ ok: true, removed, note: 'Paid orders are kept as payment records. Remove the lead from the CRM by hand.' + (WAVESFLO_SECRET && phones.size ? ' A one-way fingerprint of her number is kept (not the number), so the WhatsApp link does not log her again.' : '') });
 });
 
 // --- CRM -> website: schedule pushed from Zoho ------------------------------
@@ -1439,7 +1451,7 @@ function healthNow() {
   return {
     ok: true, payments: paymentsEnabled, webhook: Boolean(RAZORPAY_WEBHOOK_SECRET), email: Boolean(RESEND_API_KEY),
     emailFromSet: RESEND_FROM !== 'onboarding@resend.dev', notify: Boolean(process.env.NOTIFY_EMAIL), dataOutsideApp: !DATA_INSIDE_APP,
-    emailOtp: REQUIRE_EMAIL_OTP, unfinishedAlert: ABANDON_ON, timedEmails: AUTO_EMAILS, timedKinds: AUTO_EMAILS ? AUTO_KINDS : [], staleAlert: STALE_ON, heardQuestion: HEARD_ON, reviewLink: Boolean(REVIEW_URL), hooks: HOOKS.length, scheduleGuard: true, pricing: afterRise() ? 'founding' : 'year-end', pages2027: fs.existsSync(SITE_2027_DIR), crm: Boolean(zoho.enabled),
+    emailOtp: REQUIRE_EMAIL_OTP, unfinishedAlert: ABANDON_ON, timedEmails: AUTO_EMAILS, timedKinds: AUTO_EMAILS ? AUTO_KINDS : [], staleAlert: STALE_ON, heardQuestion: HEARD_ON, reviewLink: Boolean(REVIEW_URL), wavesfloHook: Boolean(WAVESFLO_SECRET), hooks: HOOKS.length, scheduleGuard: true, pricing: afterRise() ? 'founding' : 'year-end', pages2027: fs.existsSync(SITE_2027_DIR), crm: Boolean(zoho.enabled),
     emailFailures24h: mailFails.filter((t) => Date.now() - t < 24 * 60 * 60 * 1000).length, dailySummary: SUMMARY_ON && Boolean(process.env.NOTIFY_EMAIL) && !DATA_INSIDE_APP, ownerKey: Boolean(process.env.ADMIN_KEY), preview: Boolean(process.env.RENDER),
   };
 }
@@ -1488,7 +1500,7 @@ function ownerSummary() {
     questions: recent([
       ...intake.map((x) => ({ at: x.submittedAt, name: x.name, phone: x.phone, what: x.concern || '', detail: [x.ageBand, x.city].filter(Boolean).join(', '), language: lang(x.language), from: 'Ask us' })),
       ...inquiries.map((x) => ({ at: x.submittedAt, name: x.name, phone: x.phone, email: x.email, what: x.interest || '', detail: clip(x.message, 400), language: '', from: 'Contact form' })),
-      ...manual.map((x) => ({ at: x.at, name: x.name, phone: x.phone, what: x.note || '', detail: x.sourceDetail || '', language: x.language || '', from: 'Logged by hand', leadId: x.id })),
+      ...manual.map((x) => ({ at: x.at, name: x.name, phone: x.phone, what: x.note || '', detail: x.sourceDetail || '', language: x.language || '', from: x.via === 'wavesflo' ? 'WhatsApp message' : 'Logged by hand', city: x.city || '', leadId: x.id })),
     ], 30).map((x) => row('question', x)),
     checkins: recent(checkins.map((x) => ({ at: x.submittedAt, name: x.name, phone: x.phone, what: (x.concerns || []).join(', '), detail: [x.ageBand, x.city || x.country, x.goal].filter(Boolean).join(' · '), language: lang(x.language) })), 30).map((x) => row('checkin', x)),
     guides: recent(guideLeads.map((x) => ({ at: x.submittedAt, name: x.name, phone: x.phone, email: x.email, what: x.guide || 'Free guide', detail: '', language: '' })), 30).map((x) => row('guide', x)),
@@ -1496,7 +1508,7 @@ function ownerSummary() {
     waiting: waitingNow(acts, now),
     funnel: { d7: funnelFor(7, people, acts), d30: funnelFor(30, people, acts), all: funnelFor(Infinity, people, acts) },
     progress: inProgress(now),
-    targets: { replyMin: TARGETS.reply, unfinishedMin: TARGETS.unfinished, paidMin: TARGETS.paid, bookMin: TARGETS.book, promiseMin: TARGETS.breach, hours: `${WORK.start}-${WORK.end}`, days: WORK.days },
+    targets: { replyMin: TARGETS.reply, unfinishedMin: TARGETS.unfinished, paidMin: TARGETS.paid, bookMin: TARGETS.book, promiseMin: TARGETS.breach, adsReplyMin: TARGETS.adsReply, adsPromiseMin: TARGETS.adsBreach, hours: `${WORK.start}-${WORK.end}`, days: WORK.days },
     channels: leads.CHANNELS,
     health: healthNow(),
     settings: readSettings(),
@@ -1596,11 +1608,18 @@ const HEARD_ON = /^(on|1|true|yes)$/i.test(String(process.env.HEARD_QUESTION || 
 const MANUAL_FILE = path.join(DATA_DIR, 'manual-leads.json'); // women who wrote on WhatsApp, Instagram, LinkedIn or came by a doctor, logged on the owner page
 if (!fs.existsSync(MANUAL_FILE)) fs.writeFileSync(MANUAL_FILE, '[]', 'utf-8');
 EXPORTS.manual = () => MANUAL_FILE;
+const ANSWERS_FILE = path.join(DATA_DIR, 'wa-answers.json'); // phone -> { heard, heardAt, city, cityAt }: what a woman tapped in the two WhatsApp polls
+if (!fs.existsSync(ANSWERS_FILE)) fs.writeFileSync(ANSWERS_FILE, '{}', 'utf-8');
+const readAnswers = () => { const a = readJson(ANSWERS_FILE, {}); return a && typeof a === 'object' && !Array.isArray(a) ? a : {}; }; // an odd or damaged file reads as empty and never stops the server
 function pruneManual() {
   const all = readJson(MANUAL_FILE, []);
   const cut = Date.now() - 365 * DAY_MS;
   const keep = all.filter((x) => !x.at || Date.parse(x.at) > cut);
   if (keep.length !== all.length) writeJson(MANUAL_FILE, keep);
+  const ans = readAnswers();
+  let dropped = 0;
+  for (const k of Object.keys(ans)) { const a = ans[k] || {}; const last = Math.max(Date.parse(a.heardAt) || 0, Date.parse(a.cityAt) || 0); if (last && last < cut) { delete ans[k]; dropped++; } }
+  if (dropped) writeJson(ANSWERS_FILE, ans);
 }
 pruneManual();
 setInterval(pruneManual, DAY_MS).unref();
@@ -1621,8 +1640,8 @@ function actionRows() {
     if (!Number.isFinite(atMs)) return;
     const id = rowId(kind, rec.phone || rec.email || rec.name, atIso);
     const start = startMs || atMs;
-    const { due, breach } = leads.dueFor(kind === 'book' ? 'paid' : kind, start, WORK, TARGETS);
     const s = leads.sourceOf(rec);
+    const { due, breach } = leads.dueFor(kind === 'book' ? 'paid' : kind, start, WORK, TARGETS, s.source);
     rows.push({ id, kind, atMs, startMs: start, due: kind === 'guide' ? 0 : kind === 'book' ? leads.addWorkMs(start, TARGETS.book * 60000, WORK) : due, breach: kind === 'book' ? null : breach, repliedMs: 0,
       source: s.source, sourceText: sourceLine(rec), name: rec.name || '', phone: rec.phone || '', email: rec.email || '', ...(extra || {}) });
     return rows[rows.length - 1];
@@ -1630,7 +1649,7 @@ function actionRows() {
   const tick = (id) => (ticks[id] ? Date.parse(ticks[id]) : 0);
   for (const x of readJson(INTAKE_FILE, [])) { const r = add('question', x, x.submittedAt, 0, { what: x.concern || '', from: 'Ask us' }); if (r) r.repliedMs = tick(r.id); }
   for (const x of readJson(INQUIRIES_FILE, [])) { const r = add('question', x, x.submittedAt, 0, { what: x.interest || '', from: 'Contact form' }); if (r) r.repliedMs = tick(r.id); }
-  for (const x of readJson(MANUAL_FILE, [])) { const r = add('question', x, x.at, 0, { what: x.note || '', from: 'Logged by hand' }); if (r) r.repliedMs = tick(r.id); }
+  for (const x of readJson(MANUAL_FILE, [])) { const r = add('question', x, x.at, 0, { what: x.note || '', from: x.via === 'wavesflo' ? 'WhatsApp message' : 'Logged by hand' }); if (r) r.repliedMs = tick(r.id); }
   for (const x of readJson(CHECKIN_FILE, [])) { const r = add('checkin', x, x.submittedAt, 0, { what: (x.concerns || []).join(', ') }); if (r) r.repliedMs = tick(r.id); }
   for (const x of readJson(LEADS_FILE, [])) add('guide', x, x.submittedAt, 0, { what: x.guide || 'Free guide' });
   for (const o of abandonedCheckouts(400 * DAY_MS)) { const r = add('unfinished', o, o.createdAt, Date.parse(o.createdAt) + ABANDON_AFTER_MS, { what: o.planName, link: followUpLink(o), orderId: o.id }); if (r) r.repliedMs = tick(r.id); }
@@ -1654,10 +1673,10 @@ const rowFields = (a, now) => ({
 function waitingNow(acts, now) {
   return acts.filter((r) => r.due && !r.repliedMs && now > r.due && r.atMs > now - 14 * DAY_MS)
     .sort((a, b) => a.due - b.due)
-    .map((r) => ({ id: r.id, kind: r.kind, label: KIND_LABEL[r.kind], name: r.name, what: r.what || '', source: r.sourceText, wa: r.link || waUrl(r.phone), waitedWorkMin: Math.round(leads.workMsBetween(r.startMs, now, WORK) / 60000), targetMin: Math.round((r.kind === 'unfinished' ? TARGETS.unfinished : r.kind === 'book' ? TARGETS.book : r.kind === 'paid' ? TARGETS.paid : TARGETS.reply)), pastPromise: Boolean(r.breach) && now > r.breach }));
+    .map((r) => ({ id: r.id, kind: r.kind, label: KIND_LABEL[r.kind], name: r.name, what: r.what || '', source: r.sourceText, wa: r.link || waUrl(r.phone), waitedWorkMin: Math.round(leads.workMsBetween(r.startMs, now, WORK) / 60000), targetMin: Math.round(leads.targetMin(r.kind, r.source, TARGETS)), ad: leads.isAdRow(r.kind, r.source), pastPromise: Boolean(r.breach) && now > r.breach }));
 }
 function peopleNow() {
-  return leads.buildPeople({ intake: readJson(INTAKE_FILE, []), inquiries: readJson(INQUIRIES_FILE, []), checkins: readJson(CHECKIN_FILE, []), guides: readJson(LEADS_FILE, []), manual: readJson(MANUAL_FILE, []), orders: readOrders() });
+  return leads.buildPeople({ intake: readJson(INTAKE_FILE, []), inquiries: readJson(INQUIRIES_FILE, []), checkins: readJson(CHECKIN_FILE, []), guides: readJson(LEADS_FILE, []), manual: readJson(MANUAL_FILE, []), orders: readOrders(), answers: readAnswers() });
 }
 // days: a number, or Infinity for all time. Women first seen in that time, what each did, by source, plus reply times.
 function funnelFor(days, people, acts) {
@@ -1725,12 +1744,13 @@ async function alertStaleOnce() {
   const hrs = `${WORK.start}-${WORK.end}`;
   const mail = await sendEmail({
     to: process.env.NOTIFY_EMAIL,
-    subject: `Waiting for a reply: ${n} ${n === 1 ? 'woman' : 'women'}${again.length ? ' (some past one working day)' : ''}`,
+    subject: `Waiting for a reply: ${n} ${n === 1 ? 'woman' : 'women'}${again.length ? ' (some past our promise)' : ''}`,
     text: [
-      `${n === 1 ? 'A woman has' : n + ' women have'} waited longer than our reply target. The target is a first human reply within ${fmtWork(TARGETS.reply)} of working time (${hrs} India time, ${workDaysText()}). What we say on the site is "usually within one working day".`,
+      `${n === 1 ? 'A woman has' : n + ' women have'} waited longer than our reply target. The target is a first human reply within ${fmtWork(TARGETS.reply)} of working time (${hrs} India time, ${workDaysText()}), and within ${fmtWork(TARGETS.adsReply)} for a woman who came from an advertisement. What we say on the site is "usually within one working day".`,
       '',
       ...(first.length ? ['Past our target:', ...first.map(line), ''] : []),
-      ...(again.length ? ['Still waiting after one working day. Please reply today:', ...again.map(line), ''] : []),
+      ...(again.filter((w) => !w.ad).length ? ['Still waiting after one working day. Please reply today:', ...again.filter((w) => !w.ad).map(line), ''] : []),
+      ...(again.filter((w) => w.ad).length ? [`Still waiting after ${fmtWork(TARGETS.adsBreach)}, the longest we let a woman from an advertisement wait. Please reply now:`, ...again.filter((w) => w.ad).map(line), ''] : []),
       'Reply on WhatsApp, then tap Done on her row so the clock stops:',
       `${SITE_URL}/owner`,
       '',
@@ -1803,9 +1823,11 @@ app.post('/api/admin/lead', (req, res) => {
   if (!isAdmin(req)) return res.status(404).send('Not found');
   const b = req.body || {};
   const name = clip(b.name, 80), phone = normalisePhone(b.phone);
-  const source = typeof b.source === 'string' && Object.hasOwn(leads.CHANNELS, b.source) && b.source !== 'direct' ? b.source : '';
+  const code = leads.cleanCode(b.code), ci = leads.codeInfo(code), fromCode = Boolean(ci && ci.source !== 'direct'); // the code in her first message says where she came from
+  const picked = typeof b.source === 'string' && Object.hasOwn(leads.CHANNELS, b.source) && b.source !== 'direct' ? b.source : '';
+  const source = fromCode ? ci.source : picked;
   if (!name || !phone) return res.status(400).json({ ok: false, error: 'Please add her name and WhatsApp number (with the country code if she is outside India).' });
-  if (!source) return res.status(400).json({ ok: false, error: 'Please choose where she came from.' });
+  if (!source) return res.status(400).json({ ok: false, error: 'Please choose where she came from, or type the code in her first message (like ROOT AE07).' });
   let at = Date.now();
   if (b.at) {
     const v = String(b.at).trim();
@@ -1815,7 +1837,9 @@ app.post('/api/admin/lead', (req, res) => {
   }
   const lead = {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name, phone,
-    source, sourceHow: 'manual', sourceDetail: clip(b.detail, 80), language: b.language === 'te' ? 'Telugu' : b.language === 'en' ? 'English' : '',
+    source, sourceHow: fromCode ? 'code' : 'manual', sourceDetail: clip(b.detail, 80) || (fromCode ? 'ROOT ' + code : ''), code: code || '',
+    adset: /^ads-/.test(source) ? (ci && ci.adset) || leads.cleanAdset(b.adset) : '', city: b.city ? leads.cleanCity(b.city) : '',
+    language: b.language === 'te' ? 'Telugu' : b.language === 'en' ? 'English' : '',
     note: clip(b.note, 200), at: new Date(at).toISOString(), loggedAt: new Date().toISOString(),
   };
   const all = readJson(MANUAL_FILE, []);
@@ -1834,11 +1858,107 @@ app.post('/api/admin/lead/delete', (req, res) => {
   return res.json({ ok: true });
 });
 
+// --- WavesFlo (the WhatsApp tool) -> the site: a woman's first message, and what she taps in the two polls -------------------------
+// OFF unless WAVESFLO_SIGNING_SECRET is set: the secret WavesFlo shows once when an endpoint is added (Settings > Integrations > API keys and
+// webhooks; URL https://www.forherwellbeing.com/api/hooks/wavesflo; events message.received and poll.vote). Design and set-up:
+// website-build/CTWA-SOURCE-CAPTURE.md. WavesFlo signs each delivery: X-Wavesflo-Signature is sha256= and the HMAC-SHA256 of
+// "<X-Wavesflo-Timestamp>.<raw body>" with that secret; a delivery more than five minutes old is refused. Delivery is at least once, so repeats are skipped.
+// What is kept from a message: the sender's number, her WhatsApp profile name, the time and the code in the text ("ROOT AE07"). The text itself is
+// never saved. A woman is logged once, on her first message, when no list holds her number yet. Not logged: group chats, our own messages,
+// a hidden number, another WavesFlo number, numbers on WAVESFLO_IGNORE_NUMBERS, messages older than WAVESFLO_MAX_AGE_HOURS (48), numbers erased
+// on the owner page (kept only as a one-way fingerprint), and anything over WAVESFLO_MAX_NEW_PER_DAY. A poll answer is kept only for a woman already logged.
+const WAVESFLO_SECRET = process.env.WAVESFLO_SIGNING_SECRET || '';
+const WAVESFLO_NUMBERS = (process.env.WAVESFLO_ACCOUNT_IDS || '').split(',').map((x) => x.trim()).filter(Boolean); // only these WavesFlo numbers (accountId); empty = all of them
+const WA_MAX_NEW = Number(process.env.WAVESFLO_MAX_NEW_PER_DAY) > 0 ? Number(process.env.WAVESFLO_MAX_NEW_PER_DAY) : 300; // a flood of new numbers stops here
+const WA_MAX_AGE_MS = (Number(process.env.WAVESFLO_MAX_AGE_HOURS) > 0 ? Number(process.env.WAVESFLO_MAX_AGE_HOURS) : 48) * 3600e3; // an older message (chat history sent when a number is linked, a very late retry) is not logged as a new woman
+const WA_IGNORE = new Set((process.env.WAVESFLO_IGNORE_NUMBERS || '').split(',').map((x) => normalisePhone(x.trim())).filter(Boolean)); // staff, family, vendors: never logged
+const ERASED_FILE = path.join(DATA_DIR, 'erased-numbers.json'); // { salt, hashes }: one-way fingerprints (never the numbers) of women erased on the owner page
+const waSeen = new Map(); // delivery id -> time
+const waKnown = new Set(); // numbers already on a record: a woman who writes twenty messages costs one search, not twenty
+let waDay = '', waNew = 0;
+const waPhone = (jid) => { const m = /^(\d{8,15})@s\.whatsapp\.net$/.exec(String(jid || '')); return m ? normalisePhone('+' + m[1]) : null; };
+const erasedStore = () => { const s = readJson(ERASED_FILE, null); return s && typeof s.salt === 'string' && Array.isArray(s.hashes) ? s : { salt: crypto.randomBytes(16).toString('hex'), hashes: [] }; };
+const erasedHash = (salt, phone) => crypto.createHmac('sha256', salt).update(String(phone)).digest('hex').slice(0, 32);
+const isErased = (phone) => { const s = erasedStore(); return s.hashes.includes(erasedHash(s.salt, phone)); };
+function rememberErased(phone) { const s = erasedStore(), h = erasedHash(s.salt, phone); if (!s.hashes.includes(h)) { s.hashes.push(h); writeJson(ERASED_FILE, s); } }
+function isKnownNumber(phone) {
+  if (waKnown.has(phone)) return true;
+  if (peopleNow().some((p) => p.phone === phone)) { waKnown.add(phone); return true; }
+  return false;
+}
+function wavesfloMessage(d, env) {
+  if (d.chatKind !== 'DM' || d.fromMe !== false) return { ignored: 'not a woman writing to us' };
+  const phone = waPhone(d.senderJid);
+  if (!phone) return { ignored: 'no phone number' }; // a WhatsApp username with a hidden number: the first reply asks for her number
+  if (WA_IGNORE.has(phone)) return { ignored: 'on the ignore list' };
+  const t = Date.parse(d.timestamp || env.occurredAt), now = Date.now();
+  if (Number.isFinite(t) && now - t > WA_MAX_AGE_MS) return { ignored: 'old message' };
+  if (waKnown.has(phone)) return { ignored: 'known' };
+  const today = new Date().toISOString().slice(0, 10);
+  if (waDay !== today) { waDay = today; waNew = 0; }
+  if (waNew >= WA_MAX_NEW) return { ignored: 'daily limit' }; // checked before the search: a flood of numbers costs almost nothing
+  if (isKnownNumber(phone)) return { ignored: 'known' };
+  if (isErased(phone)) return { ignored: 'erased' }; // she asked us to forget her: a person logs her again by hand if she asks for help
+  const token = leads.codeFromMessage(d.body), ci = leads.codeInfo(token), coded = Boolean(ci && ci.source !== 'direct');
+  const lead = {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name: clip(typeof d.pushName === 'string' ? d.pushName : '', 80) || 'WhatsApp contact', phone,
+    source: coded ? ci.source : 'direct', sourceHow: coded ? 'code' : 'chat', sourceDetail: token ? 'ROOT ' + token : '', code: token,
+    adset: coded ? ci.adset : '', city: '', language: '', note: '', at: new Date(Number.isFinite(t) ? Math.min(t, now) : now).toISOString(), loggedAt: new Date().toISOString(), via: 'wavesflo',
+  };
+  const all = readJson(MANUAL_FILE, []);
+  all.push(lead);
+  writeJson(MANUAL_FILE, all);
+  waNew++; // counted only once she is saved
+  waKnown.add(phone);
+  if (zoho.syncManualLead) zoho.syncManualLead(lead).catch((e) => console.warn('[zoho] Manual lead sync failed:', e.message));
+  return { logged: true, source: lead.source };
+}
+function wavesfloVote(d, env) {
+  const phone = waPhone(d.voterJid), a = leads.pollAnswer(d.question, d.selected);
+  if (!phone) return { ignored: 'no phone number' };
+  if (!a) return { ignored: 'not one of our polls' };
+  if (!isKnownNumber(phone)) return { ignored: 'not a woman we have logged' }; // a stranger who taps one of our polls (in a group, say) is not kept
+  const all = readAnswers();
+  const cur = all[phone] && typeof all[phone] === 'object' ? all[phone] : {};
+  const t = Date.parse(d.timestamp || env.occurredAt), stamp = new Date(Number.isFinite(t) ? Math.min(t, Date.now()) : Date.now()).toISOString();
+  if (a.heard) { cur.heard = a.heard; cur.heardAt = stamp; }
+  if (a.city) { cur.city = a.city; cur.cityAt = stamp; }
+  all[phone] = cur;
+  writeJson(ANSWERS_FILE, all);
+  return { saved: a.heard ? 'heard' : 'city' };
+}
+app.post('/api/hooks/wavesflo', (req, res) => {
+  if (!WAVESFLO_SECRET) return res.status(404).send('Not found');
+  const ts = String(req.get('x-wavesflo-timestamp') || ''), sig = String(req.get('x-wavesflo-signature') || '').replace(/^sha256=/, '');
+  const recent = /^\d{9,12}$/.test(ts) && Math.abs(Date.now() / 1000 - Number(ts)) <= 300;
+  const want = recent && req.rawBody ? crypto.createHmac('sha256', WAVESFLO_SECRET).update(ts + '.').update(req.rawBody).digest('hex') : '';
+  if (!want || !safeEqual(sig, want)) return res.status(401).json({ ok: false });
+  const env = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+  const id = typeof env.id === 'string' ? env.id.slice(0, 80) : '';
+  if (id && waSeen.has(id)) return res.json({ ok: true, duplicate: true });
+  // A delivery is remembered only once it has been handled, so WavesFlo's retry after a failure (a full disk, say) is processed, not skipped.
+  const done = (extra) => {
+    if (id) { waSeen.set(id, Date.now()); if (waSeen.size > 3000) for (const k of waSeen.keys()) { if (waSeen.size <= 2000) break; waSeen.delete(k); } }
+    return res.json({ ok: true, ...(extra || {}) });
+  };
+  if (WAVESFLO_NUMBERS.length && !WAVESFLO_NUMBERS.includes(String(env.accountId))) return done({ ignored: 'number' });
+  const d = env.data && typeof env.data === 'object' && !Array.isArray(env.data) ? env.data : {};
+  try {
+    if (env.event === 'message.received') return done(wavesfloMessage(d, env));
+    if (env.event === 'poll.vote') return done(wavesfloVote(d, env));
+  } catch (e) {
+    console.warn('[wavesflo] failed:', e.message);
+    return res.status(500).json({ ok: false }); // WavesFlo tries again
+  }
+  return done({ ignored: 'event' });
+});
+
 // One row per woman, ready for a spreadsheet or a CRM import: /api/admin/export/people
 function peopleRows() {
   const day = (t) => (t ? new Date(Math.min(...t) + 5.5 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') : '');
   return peopleNow().map((p) => ({
     name: p.name, phone: p.phone, email: p.email, first_contact_ist: day([p.firstAt]), source: p.source, source_how: p.how, source_detail: p.detail, said_she_heard_from: p.heard,
+    utm_source: p.utm.s, utm_medium: p.utm.m, utm_campaign: p.utm.c, utm_content: p.utm.t, wa_code: p.code, adset: p.adset, ad: p.ad, city: p.city,
     asked: day(p.stage.question), checked_in: day(p.stage.checkin), guide: day(p.stage.guide), started_booking: day(p.stage.started), consult_time_agreed: day(p.stage.booked), paid: day(p.stage.paid),
     revenue_inr: p.revenue.reduce((a, x) => a + x.amount, 0) / 100, served: day(p.stage.served), no_show: day(p.stage.noshow), review_asked: day(p.stage.asked), reviewed: day(p.stage.reviewed), testimonial_ok: day(p.stage.testimonial),
   }));

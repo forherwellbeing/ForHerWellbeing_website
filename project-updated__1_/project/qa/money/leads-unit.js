@@ -161,5 +161,99 @@ for (const key of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'va
   ok(L.buildPeople({ guides: [{ email: 'x@example.test', submittedAt: T0 }, { email: 'X@example.test', submittedAt: T0 }] }).length === 1, 'the same address with no phone anywhere is one person');
 }
 
+// ---- 9. click-to-WhatsApp ads: the code in her first message, the ad set, the city, the poll answers (14 Dec, evening) ----
+{
+  const T1 = '2026-12-14T05:00:00.000Z';
+  // the code in a first message: ROOT first, then a platform token or an ad token (A + ad-set letter + two digits)
+  ok(L.codeFromMessage('ROOT IG') === 'IG' && L.codeFromMessage('root ae07') === 'AE07' && L.codeFromMessage('Hi, ROOT-AT03 please') === 'AT03' && L.codeFromMessage('ROOT AE 07') === 'AE07', 'the code is read from a first message in any case, with a space or hyphen', [L.codeFromMessage('ROOT IG'), L.codeFromMessage('root ae07')]);
+  ok(['ROOT', 'root cause', 'ROOT IGNORE', 'call me at 07 pm', 'AE07', 'ROOT A07', 'ROOT XX', ''].every((t) => L.codeFromMessage(t) === ''), 'no code from ROOT alone, ordinary words, a bare token, or a sentence with "at 07"');
+  ok(L.codeFromMessage({ toString: 1 }) === '' && L.codeFromMessage(null) === '' && L.cleanCode({ a: 1 }) === '' && L.codeInfo({ toString: 1 }) === null && L.codeInfo('constructor') === null && L.codeInfo('__proto__') === null, 'hostile or empty input gives no code and no error');
+  ok(L.cleanCode('ae07') === 'AE07' && L.cleanCode(' ROOT AE07 ') === 'AE07' && L.cleanCode('site') === 'SITE' && L.cleanCode('hello') === '' && L.cleanCode('ROOT') === '', 'a code typed on the owner page is tidied (bare token, with ROOT, or junk)');
+  const a7 = L.codeInfo('AE07'), t3 = L.codeInfo('at03'), z5 = L.codeInfo('AZ05');
+  ok(a7.source === 'ads-meta' && a7.adset === 'en-metro' && a7.ad === 'AE07' && t3.adset === 'te-hyd-blr' && t3.ad === 'AT03', 'AE is the English-metros ad set, AT the Telugu one, and the token is the ad', [a7, t3]);
+  ok(z5.source === 'ads-meta' && z5.adset === '' && z5.ad === 'AZ05', 'an ad token with a letter we do not know is still a Meta ad, with no ad set yet');
+  ok(L.codeInfo('IG').source === 'instagram' && L.codeInfo('YT').source === 'youtube' && L.codeInfo('FB').source === 'facebook' && L.codeInfo('LI').source === 'linkedin' && L.codeInfo('WC').source === 'whatsapp' && L.codeInfo('SITE').source === 'direct' && L.codeInfo('IG').ad === '', 'platform tokens map to the sources (SITE says only "from our site")');
+  // a code counts like a tagged link; a tagged link still wins; SITE tells nothing so her own answer is used
+  ok(L.resolveSource({ code: 'AE07' }).source === 'ads-meta' && L.resolveSource({ code: 'AE07' }).how === 'code' && L.resolveSource({ code: 'IG' }).source === 'instagram', 'a record with a first-message code gets its source from the code');
+  ok(L.resolveSource({ code: 'AE07', attr: { s: 'youtube', m: 'video' } }).source === 'youtube' && L.resolveSource({ code: 'SITE', heard: 'friend' }).source === 'friend', 'a tagged link beats a code, and ROOT SITE falls back to what she said');
+  // a paid campaign string carries the ad set and the video
+  const c1 = L.adFromCampaign('ad_2701_en-metro_ep04-en-s07'), c2 = L.adFromCampaign('ad_2701_te-hyd-blr_car-t01');
+  ok(c1 && c1.adset === 'en-metro' && c1.video === 'ep04-en-s07' && c1.yymm === '2701' && c2.adset === 'te-hyd-blr' && c2.video === 'car-t01', 'ad_<yymm>_<adset>_<video_id> is read', [c1, c2]);
+  ok(L.adFromCampaign('ep04-en-long') === null && L.adFromCampaign('ad_27_en_x') === null && L.adFromCampaign('rootplate_dec26') === null && L.adFromCampaign({ a: 1 }) === null, 'other campaign names are not paid-campaign names');
+  const web = L.sourceOf({ ...L.cleanAttr({ attr: { s: 'meta', m: 'paid', c: 'ad_2701_te-hyd-blr_ep04-te-s07' } }) });
+  ok(web.source === 'ads-meta', 'utm_source=meta with utm_medium=paid is a Meta ad', web);
+  const ai = (rec) => L.adInfo(rec, L.sourceOf(rec));
+  ok(ai({ ...L.cleanAttr({ attr: { s: 'meta', m: 'paid', c: 'ad_2701_te-hyd-blr_ep04-te-s07' } }) }).adset === 'te-hyd-blr' && ai({ ...L.cleanAttr({ attr: { s: 'meta', m: 'paid', c: 'ad_2701_te-hyd-blr_ep04-te-s07' } }) }).ad === 'ad_2701_te-hyd-blr_ep04-te-s07', 'a paid link gives the ad set and the whole campaign as the ad');
+  ok(ai({ code: 'AT03' }).adset === 'te-hyd-blr' && ai({ code: 'AT03' }).ad === 'AT03' && ai({ source: 'ads-meta', adset: 'en-metro' }).adset === 'en-metro' && ai({ source: 'ads-meta', adset: 'Not A Set!' }).adset === 'not-a-set' && ai({ source: 'ads-meta', adset: '__proto__' }).adset === '', 'an ad token gives the ad set; an ad set typed by hand is tidied; junk is dropped');
+  ok(ai({ code: 'IG' }).adset === '' && ai({ ...L.cleanAttr({ attr: { s: 'instagram', m: 'organic', c: 'ep04-en-s07' } }) }).ad === '', 'a woman from an organic source has no ad set and no ad');
+  // the city
+  ok(L.cleanCity('Bangalore') === 'bengaluru' && L.cleanCity('Hyderabad, Telangana') === 'hyderabad' && L.cleanCity('secunderabad') === 'hyderabad' && L.cleanCity('Navi Mumbai') === 'mumbai' && L.cleanCity('Gurgaon') === 'delhi-ncr' && L.cleanCity('Madras') === 'chennai' && L.cleanCity('pune') === 'pune' && L.cleanCity('హైదరాబాద్') === 'hyderabad' && L.cleanCity('ఢిల్లీ NCR') === 'delhi-ncr', 'cities are read from the words a woman or a form uses, in English and Telugu');
+  ok(L.cleanCity('Kurnool') === 'other' && L.cleanCity('London') === 'abroad' && L.cleanCity('Outside India') === 'abroad' && L.cleanCity('Another city in India') === 'other' && L.cleanCity('') === '' && L.cleanCity(null) === '' && L.cleanCity({ a: 1 }) === '' && L.cleanCity('hyderabad') === 'hyderabad', 'an unknown city is "other", a city abroad is "abroad", nothing stays empty');
+  // the two polls
+  ok(L.pollAnswer('How did you find us?', ['My doctor']).heard === 'doctor' && L.pollAnswer('How did you find us?', ['Google']).heard === 'search' && L.pollAnswer('How did you find us?', ['A friend or family']).heard === 'friend' && L.pollAnswer('How did you find us?', ['Somewhere else']).heard === 'other' && L.pollAnswer('How did you find us?', ['Instagram']).heard === 'instagram', 'the "how did you find us" poll answers map to the heard list');
+  ok(L.pollAnswer('Which city are you in?', ['Delhi NCR']).city === 'delhi-ncr' && L.pollAnswer('Which city are you in?', ['Another city in India']).city === 'other' && L.pollAnswer('Which city are you in?', ['Outside India']).city === 'abroad' && L.pollAnswer('మీరు ఏ city లో ఉంటారు?', ['హైదరాబాద్']).city === 'hyderabad' && L.pollAnswer('మా గురించి మీకు ఎలా తెలిసింది?', ['నా doctor చెప్పారు']).heard === 'doctor' && L.pollAnswer('మా గురించి మీకు ఎలా తెలిసింది?', ['Friend లేదా family']).heard === 'friend', 'the city poll and the Telugu polls are read too');
+  ok(L.pollAnswer('Do you like tea?', ['Yes']) === null && L.pollAnswer('Which city are you in?', []) === null && L.pollAnswer({}, {}) === null && L.pollAnswer(null, null) === null, 'any other poll, an empty vote or hostile input is ignored');
+
+  // one record per woman, with the ad set, the ad and the city; answers only add to a woman we already have
+  const manual = [
+    { name: 'Ad Eng', phone: '9876510001', source: 'ads-meta', sourceHow: 'code', code: 'AE07', at: T1, city: 'hyderabad' },
+    { name: 'Ad Tel', phone: '9876510002', source: 'ads-meta', sourceHow: 'code', code: 'AT03', at: T1 },
+    { name: 'Insta', phone: '9876510003', source: 'instagram', sourceHow: 'code', code: 'IG', at: T1 },
+    { name: 'NoCode', phone: '9876510004', source: 'direct', sourceHow: 'chat', at: T1 },
+  ];
+  const intake = [
+    { name: 'Web Paid', phone: '9876510005', submittedAt: T1, ...L.cleanAttr({ attr: { s: 'meta', m: 'paid', c: 'ad_2701_te-hyd-blr_ep04-te-s07' } }) },
+    { name: 'Org', phone: '9876510006', submittedAt: T1, ...L.cleanAttr({ attr: { s: 'instagram', m: 'organic', c: 'ep04-en-s07' } }) },
+  ];
+  const orders = [{ id: 'o1', name: 'Ad Eng', phone: '9876510001', status: 'paid', createdAt: T1, paidAt: T1, amount: 100000, desk: { bookedAt: T1 } }];
+  const answers = { '+919876510002': { city: 'mumbai' }, '+919876510004': { heard: 'friend', heardAt: T1 }, '+919999999999': { city: 'pune', heard: 'instagram', heardAt: T1 }, __proto__: { city: 'pune' }, '+919876510003': { city: 'not a city', heard: 'nonsense' } };
+  const pp = L.buildPeople({ manual, intake, orders, answers });
+  const by = (n) => pp.find((p) => p.name === n);
+  ok(pp.length === 6, 'an answer from a number we have no record of makes no woman', pp.map((p) => p.name));
+  const ae = by('Ad Eng');
+  ok(ae.source === 'ads-meta' && ae.how === 'code' && ae.adset === 'en-metro' && ae.ad === 'AE07' && ae.city === 'hyderabad' && ae.code === 'AE07' && ae.stage.paid && ae.stage.booked, 'her ad token, ad set and city stay on her one record with her payment', ae);
+  ok(by('Ad Tel').adset === 'te-hyd-blr' && by('Ad Tel').city === 'mumbai', 'her city comes from the poll she tapped');
+  ok(by('Insta').source === 'instagram' && by('Insta').adset === '' && by('Insta').city === '' && by('Insta').heard === '', 'an answer that is not one of ours changes nothing');
+  ok(by('NoCode').source === 'friend' && by('NoCode').how === 'self' && by('NoCode').heard === 'friend', 'a woman with no code takes her source from the "how did you find us" poll');
+  ok(by('Web Paid').source === 'ads-meta' && by('Web Paid').adset === 'te-hyd-blr' && by('Web Paid').ad === 'ad_2701_te-hyd-blr_ep04-te-s07' && by('Web Paid').utm.c === 'ad_2701_te-hyd-blr_ep04-te-s07' && by('Org').utm.c === 'ep04-en-s07' && by('Org').ad === '', 'the tags of a link are kept apart for the export');
+  const f = L.funnel(pp, 0, Date.now() + 1e9);
+  const row = (rows, k) => rows.find((r) => r.key === k);
+  ok(f.adsets.length === 2 && row(f.adsets, 'en-metro').fresh === 1 && row(f.adsets, 'en-metro').paid === 1 && row(f.adsets, 'en-metro').booked === 1 && row(f.adsets, 'en-metro').revenue === 100000 && row(f.adsets, 'te-hyd-blr').fresh === 2 && row(f.adsets, 'te-hyd-blr').paid === 0, 'the funnel by ad set counts only paid-ad women (a link and a WhatsApp ad both count)', f.adsets);
+  ok(row(f.cities, 'hyderabad').fresh === 1 && row(f.cities, 'mumbai').fresh === 1 && row(f.cities, 'unknown').fresh === 4 && row(f.cities, 'unknown').label === 'City not asked yet', 'the funnel by city covers every woman, with the ones not asked yet counted apart', f.cities);
+  ok(f.matrix.length === 3 && row(f.matrix, 'en-metro|hyderabad').paid === 1 && row(f.matrix, 'te-hyd-blr|mumbai').fresh === 1 && row(f.matrix, 'te-hyd-blr|unknown').fresh === 1, 'ad set by city: one row for each pair', f.matrix);
+  const cmp = (k) => row(f.campaigns, k);
+  ok(cmp('ads-meta|AE07').kind === 'code' && cmp('ads-meta|AE07').paid === 1 && cmp('ads-meta|AT03').kind === 'code' && cmp('ads-meta|ad_2701_te-hyd-blr_ep04-te-s07').kind === 'campaign' && cmp('instagram|ep04-en-s07').kind === 'campaign' && cmp('instagram|IG').kind === 'code' && f.campaigns.length === 5, 'the funnel by ad or campaign: one row per ad token, paid campaign, organic campaign or platform code', f.campaigns.map((r) => r.key));
+  ok(!f.campaigns.some((r) => /friend|direct/.test(r.source)), 'a woman with no code and no campaign is in the source table only');
+  // a hostile key in the answers file or the records does not break the funnel
+  let err; try { L.funnel(L.buildPeople({ manual: [{ name: 'X', phone: '9876510009', source: 'ads-meta', code: '__proto__', adset: 'constructor', city: '__proto__', at: T1 }], answers: { '+919876510009': { city: 'constructor', heard: 'constructor' } } }), 0, Date.now() + 1e9); } catch (e) { err = e; }
+  ok(!err, 'hostile ad, ad set, city or answer values never crash the funnel', String(err));
+}
+
+// ---- 10. a woman from a paid ad is answered faster ----
+{
+  const cfg = L.workConfig({ WORK_HOURS: '0-24', WORK_DAYS: '0-6' }), tg = L.targets({}), start = ist('2026-12-14T10:00');
+  const m = (ms) => ms * 60000;
+  const q = L.dueFor('question', start, cfg, tg, 'ads-meta'), qo = L.dueFor('question', start, cfg, tg, 'instagram'), qn = L.dueFor('question', start, cfg, tg);
+  ok(tg.adsReply === 15 && tg.adsBreach === 60 && q.due === start + m(15) && q.breach === start + m(60), 'a question from a paid ad is due in 15 working minutes and breaks the promise at 60', [tg, q]);
+  ok(qo.due === start + m(120) && qo.breach === start + m(600) && qn.due === start + m(120), 'everyone else keeps 2 working hours and one working day');
+  ok(L.dueFor('checkin', start, cfg, tg, 'ads-google').due === start + m(15) && L.dueFor('unfinished', start, cfg, tg, 'ads-meta').due === start + m(60) && L.dueFor('paid', start, cfg, tg, 'ads-meta').due === start + m(120), 'check-ins from paid ads are quick too; unfinished bookings and payments keep their own targets');
+  const tg2 = L.targets({ ADS_REPLY_TARGET_MIN: '5', ADS_REPLY_BREACH_MIN: '30', REPLY_TARGET_MIN: 'abc' });
+  ok(tg2.adsReply === 5 && tg2.adsBreach === 30 && tg2.reply === 120, 'the ad targets can be changed with ADS_REPLY_TARGET_MIN and ADS_REPLY_BREACH_MIN; a bad value falls back');
+  ok(L.targetMin('question', 'ads-meta', tg) === 15 && L.targetMin('question', 'friend', tg) === 120 && L.targetMin('book', 'ads-meta', tg) === 600 && L.targetMin('unfinished', 'ads-meta', tg) === 60, 'the target in minutes for a row follows the same rule');
+}
+
+// ---- 11. after the independent review (14 Dec, evening): a code that follows the word "root" in a sentence, more ways to say where she heard of us ----
+{
+  ok(L.codeFromMessage('Hi, the root of my problem is PCOS. ROOT AE07') === 'AE07', 'a code is found after another "root" in the sentence ("the root of my problem ... ROOT AE07")');
+  ok(L.codeFromMessage('roots ROOT IG') === 'IG' && L.codeFromMessage('root cause, root of it, ROOT yt') === 'YT' && L.codeFromMessage('ROOT of ROOT AT03') === 'AT03', 'several roots in one message: the first real code wins');
+  ok(L.codeFromMessage('root cause. the root of it. rooted in stress') === '' && L.codeFromMessage('ROOT IGNORE') === '', 'ordinary words after "root" still give no code');
+  const t0 = Date.now(), junk = L.codeFromMessage('root '.repeat(5000) + 'ROOT AE07');
+  ok(junk === '' && Date.now() - t0 < 200, 'a hostile message of repeated "root" is read in a moment (only the first 400 characters count)', Date.now() - t0);
+  const heard = (x) => (L.pollAnswer('How did you find us?', [x]) || {}).heard;
+  ok(heard('WhatsApp group') === 'whatsapp' && heard('Google Maps') === 'maps' && heard('Google') === 'search' && heard('ChatGPT') === 'ai' && heard('A workshop') === 'event' && heard('Somewhere else') === 'other', 'more wordings of "how did you find us" map to our sources (Google Maps is not Google search)', ['WhatsApp group', 'Google Maps', 'Google', 'ChatGPT', 'A workshop', 'Somewhere else'].map(heard));
+  ok(heard('A friend or family') === 'friend' && heard('My doctor') === 'doctor' && heard('Instagram') === 'instagram' && heard('Friend లేదా family') === 'friend' && heard('నా doctor చెప్పారు') === 'doctor', 'the poll options themselves still map as before, in English and Telugu');
+  ok(L.isAdRow('question', 'ads-meta') && L.isAdRow('checkin', 'ads-google') && !L.isAdRow('paid', 'ads-meta') && !L.isAdRow('question', 'instagram') && !L.isAdRow('question', undefined) && !L.isAdRow('question', { a: 1 }), 'only a question or check-in from a paid ad is an ad row');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

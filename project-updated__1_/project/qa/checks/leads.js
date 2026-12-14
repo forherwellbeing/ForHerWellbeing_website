@@ -2,6 +2,8 @@
 // Lead to client (the system built on 14 Dec 2026): where each woman came from, one record per woman, the funnel by source, the reply
 // clock, the owner's step marks, the "log a woman" form, the stale-lead alert and the review request.
 //   money/leads-unit.js       the logic of server/leads.js on its own: no server, no network
+//   money/ctwa-check.js       click-to-WhatsApp ads: the code in her first message, the signed WavesFlo link, the two polls, ad set and city, the
+//                             15-minute target for a paid-ad woman (one more test site, plus the default site above to prove the link is off)
 //   money/leadflow-check.js   the whole flow on four throwaway test sites (stand-in Razorpay and Resend, made-up names and numbers):
 //                               main      fast timers, review request on
 //                               default   no extra settings: proves every new switch is OFF by default
@@ -45,7 +47,7 @@ module.exports = async function leads(ctx) {
   // 1. The logic on its own.
   rep.section('Lead to client: the logic on its own (sources, India working time, one record per woman, funnel, reply times)');
   const unit = await runScript('leads-unit.js', { QA_LEADS_JS: path.join(ctx.projectDir, 'server', 'leads.js') }, 60000);
-  absorbScript(rep, 'leads-unit.js', unit, 75); // it reports 80 today; fewer means part of it did not run
+  absorbScript(rep, 'leads-unit.js', unit, 110); // it reports 124 today; fewer means part of it did not run
 
   // 2. The whole flow on four test sites that share one set of made-up keys.
   rep.section('Lead to client: the whole flow on test sites (sources, one record per woman, funnel, owner steps, stale alert, review request)');
@@ -74,6 +76,19 @@ module.exports = async function leads(ctx) {
       QA_ADMIN_KEY: secrets.adminKey, QA_RZP_SECRET: secrets.rzpSecret, ...(consult ? { QA_CONSULT_PAISE: String(consult * 100) } : {}),
     }, 240000);
     absorbScript(rep, 'leadflow-check.js', flow, 70); // it reports 76 today; a skipped site (default, held or none) is 2 to 4 fewer each
+    // 3. Click-to-WhatsApp ads. A fifth site has the WavesFlo link on; the default site above proves it is off without its secret. Runs after the
+    // flow check, so nothing here can disturb that one's counts.
+    rep.section('Lead to client: click-to-WhatsApp ads (the code in her first message, the signed WavesFlo link, the two polls, ad set and city, the 15-minute target)');
+    const wfSecret = rand(12);
+    const ctwa = await start({ ...common, resultsDir, name: 'leads-ctwa', env: {
+      WAVESFLO_SIGNING_SECRET: wfSecret, WAVESFLO_ACCOUNT_IDS: 'session_1', WAVESFLO_MAX_NEW_PER_DAY: '12', WAVESFLO_IGNORE_NUMBERS: '+919876550099', STALE_TICK_SEC: '1', WORK_HOURS: '0-24', WORK_DAYS: '0-6',
+      REPLY_TARGET_MIN: '60', REPLY_BREACH_MIN: '600', ADS_REPLY_TARGET_MIN: '0.05', ADS_REPLY_BREACH_MIN: '0.15',
+    } });
+    sites.push(ctwa);
+    const wa = await runScript('ctwa-check.js', {
+      QA_BASE: ctwa.base, QA_DATA_DIR: ctwa.dataDir, QA_BASE_DEFAULT: plain.base, QA_ADMIN_KEY: secrets.adminKey, QA_WAVESFLO_SECRET: wfSecret,
+    }, 180000);
+    absorbScript(rep, 'ctwa-check.js', wa, 65); // it reports 74 today (72 if this account can write into a read-only folder)
     const blocked = sites.flatMap((s) => s.blockedCalls());
     if (blocked.length) rep.warn('a lead-to-client test site tried to reach outside addresses (blocked by the test stand-in)', short([...new Set(blocked)]));
   } finally {
