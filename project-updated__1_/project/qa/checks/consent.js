@@ -19,6 +19,8 @@ const short = (arr, n = 5) => arr.slice(0, n).concat(arr.length > n ? ['... +' +
 const hostOf = (u) => { try { return new URL(u).hostname; } catch (e) { return ''; } };
 const pathOf = (u) => { try { const x = new URL(u); return x.pathname + x.search.slice(0, 24); } catch (e) { return String(u).slice(0, 60); } };
 const NOT_NEEDED = ['image', 'media', 'font']; // the visits do not load these (saves time and bandwidth)
+// Gentle mode only: files a visit has no use for that the browser does not type as images (the favicon, video subtitles).
+const SKIP_URL = /\.(png|jpe?g|gif|webp|svg|ico|vtt|woff2?|mp4|webm|mp3)(\?|$)/i;
 
 // The host (Hostinger's CDN in front of the site) can answer a checker that visits quickly, or right after a deploy, with 429 "too many requests" or
 // 502/503/504. That is not a consent finding. Such a visit is repeated after a wait that every worker shares, the total waiting in one crawl is capped,
@@ -30,6 +32,21 @@ const BACKOFF_MS = Number(process.env.QA_BACKOFF_MS) || 8000;                 //
 const THROTTLE_BUDGET_MS = Number(process.env.QA_THROTTLE_BUDGET_MS) || 90000; // all such waiting in one crawl: a host that keeps refusing cannot stall the run
 const describeSlow = (s) => `${s.path} HTTP ${s.status} from ${s.from}${s.retryAfter ? `, retry-after ${s.retryAfter} s` : ''}${s.id ? `, id ${s.id.slice(0, 12)}` : ''}${s.body ? `, "${s.body}"` : ''}`;
 const slowText = (v) => `the host refused: ${v.slowDown.slice(0, 2).map(describeSlow).join(' + ')} (after ${v.attempts} ${v.attempts === 1 ? 'try' : 'tries'}), so this page could not be checked`;
+// On the real site (gentle mode) the checker says who it is, as the plain checks already do (qa/lib/http.js), and it asks for little: a script or style sheet is
+// fetched from the host once per crawl and handed to every later visit from memory (the pages share a handful of them), which cuts the requests to the host by
+// about four fifths. A document is always fetched fresh, because documents are what is being checked.
+const checkerUserAgent = (browser) => `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/${browser.version()} Safari/537.36 FHW-QA-Watch/1.0 (automatic website check; read-only GET requests)`;
+async function shareAsset(route, url, cache) {
+  const hit = cache.get(url);
+  if (hit) return route.fulfill(hit);
+  try {
+    const resp = await route.fetch();
+    if (resp.status() !== 200) return route.fulfill({ response: resp }); // a refusal or an error is passed on as it is and never kept
+    const out = { status: 200, contentType: resp.headers()['content-type'], body: await resp.body() };
+    cache.set(url, out);
+    return route.fulfill(out);
+  } catch (e) { return route.continue(); }
+}
 const recoveredOf = (rows, name) => rows.filter((r) => !r.v.slowDown.length && r.v.earlier.some((e) => e.slow.length)).map((r) => `${name(r)}: ${r.v.earlier.filter((e) => e.slow.length).map((e) => describeSlow(e.slow[0])).join(' | ')}`);
 const hostIn = (host, list) => list.some((d) => host === d || host.endsWith('.' + d));
 
@@ -45,11 +62,13 @@ async function launch() {
 }
 
 // One visit: a fresh browser profile, a stored choice (or none), optionally a click on the banner. Returns what happened.
-async function visit(browser, ctx, { path, seed = {}, cookies = false, click = null, wantBanner = false }) {
+// gentle: the real site is asked for as little as possible, and the checker says who it is (checkerUserAgent, shareAsset).
+async function visit(browser, ctx, { path, seed = {}, cookies = false, click = null, wantBanner = false, gentle = false }) {
   const own = new Set([new URL(ctx.base).hostname]);
   const prod = new URL(ctx.expect.canonicalHost).hostname;
-  const context = await browser.newContext({ viewport: { width: 1000, height: 700 }, locale: 'en-IN', serviceWorkers: 'block' });
+  const context = await browser.newContext({ viewport: { width: 1000, height: 700 }, locale: 'en-IN', serviceWorkers: 'block', ...(gentle ? { userAgent: checkerUserAgent(browser) } : {}) });
   const third = [], writes = [], errors = [], net = [], slowDown = [];
+  const unneeded = (req) => NOT_NEEDED.includes(req.resourceType()) || (gentle && SKIP_URL.test(req.url()));
   try {
     await context.route('**/*', (route) => {
       const req = route.request();
@@ -58,7 +77,8 @@ async function visit(browser, ctx, { path, seed = {}, cookies = false, click = n
       const host = hostOf(url);
       if (own.has(host)) {
         if (!['GET', 'HEAD'].includes(req.method())) { writes.push(`${req.method()} ${url}`); return route.abort(); } // nothing is ever sent
-        if (NOT_NEEDED.includes(req.resourceType())) return route.abort();
+        if (unneeded(req)) return route.abort();
+        if (gentle && ['script', 'stylesheet'].includes(req.resourceType())) return shareAsset(route, url, ctx.assetCache || (ctx.assetCache = new Map()));
         return route.continue();
       }
       if (host === prod || host === 'forherwellbeing.com') return route.abort(); // a local copy never calls the live site
@@ -70,7 +90,7 @@ async function visit(browser, ctx, { path, seed = {}, cookies = false, click = n
     const page = await context.newPage();
     page.on('pageerror', (e) => errors.push(String((e && e.message) || e)));
     // Why a script or style sheet of the site itself did not arrive (kept only to explain a failure, never a failure on its own).
-    page.on('requestfailed', (r) => { if (own.has(hostOf(r.url())) && r.method() === 'GET' && !NOT_NEEDED.includes(r.resourceType())) net.push(`${pathOf(r.url())} not delivered (${(r.failure() || {}).errorText || 'unknown'})`); });
+    page.on('requestfailed', (r) => { if (own.has(hostOf(r.url())) && r.method() === 'GET' && !unneeded(r)) net.push(`${pathOf(r.url())} not delivered (${(r.failure() || {}).errorText || 'unknown'})`); });
     page.on('response', (r) => {
       if (!own.has(hostOf(r.url()))) return;
       const st = r.status();
@@ -80,7 +100,7 @@ async function visit(browser, ctx, { path, seed = {}, cookies = false, click = n
         slowDown.push(e);
         r.text().then((t) => { e.body = t.replace(/\s+/g, ' ').trim().slice(0, 40); }).catch(() => { /* the body is a courtesy */ });
       }
-      if (!NOT_NEEDED.includes(r.request().resourceType()) && st >= (r.request().resourceType() === 'document' ? 400 : 300)) net.push(`${pathOf(r.url())} answered HTTP ${st}`);
+      if (!unneeded(r.request()) && st >= (r.request().resourceType() === 'document' ? 400 : 300)) net.push(`${pathOf(r.url())} answered HTTP ${st}`);
     });
     let status = 0;
     try { const resp = await page.goto(ctx.base + path, { waitUntil: 'load', timeout: 30000 }); status = resp ? resp.status() : 0; } catch (e) { errors.push('page did not load: ' + e.message); }
@@ -116,8 +136,10 @@ async function visit(browser, ctx, { path, seed = {}, cookies = false, click = n
 //   - the page carries the tracker script but no banner appeared (a script request that failed or was slow); only when a banner is expected;
 //   - the host answered 429 or 502/503/504 (see SLOW_DOWN): wait first, 8 s then 16 s or what the host asked for, and make every worker wait with it.
 // A visit that fails on every try still fails, and one that needed a retry is reported as a warning so that it stays visible.
-async function visitWithRetry(browser, ctx, opts, { expectBanner = true } = {}) {
+async function visitWithRetry(browser, ctx, opts, { expectBanner = true } = {}) { // opts: what visit() takes
   const bannerMissing = (v) => expectBanner && v.tracker && (opts.click ? v.errors.some((e) => e.startsWith('no banner button')) : !v.banner);
+  // The host has refused for longer than the budget allows: it is left alone for the rest of the crawl instead of being asked again and again.
+  if (ctx.hostRefusing) return { path: opts.path, skipped: true, status: 0, slowDown: [], third: [], writes: [], errors: [], net: [], attempts: 0, earlier: [], tracker: false, banner: false, bannerText: '', clarityCookies: [] };
   const tries = [];
   let v;
   for (;;) {
@@ -128,7 +150,7 @@ async function visitWithRetry(browser, ctx, opts, { expectBanner = true } = {}) 
     if (tries.length >= TRIES) break;
     if (v.slowDown.length) {
       ctx.pauseMs = Math.min(2000, (ctx.pauseMs || 200) * 2); // and for the rest of the crawl every worker pauses longer between visits (gentle mode)
-      if ((ctx.throttleWaitedMs || 0) >= THROTTLE_BUDGET_MS) break; // waited long enough in this crawl: report it as it is
+      if ((ctx.throttleWaitedMs || 0) >= THROTTLE_BUDGET_MS) { ctx.hostRefusing = true; break; } // waited long enough in this crawl: report it as it is
       const until = Date.now() + Math.max(BACKOFF_MS * tries.length, ...v.slowDown.map((s) => s.retryAfter * 1000));
       if (until > (ctx.coolUntil || 0)) { ctx.throttleWaitedMs = (ctx.throttleWaitedMs || 0) + (until - Math.max(ctx.coolUntil || 0, Date.now())); ctx.coolUntil = until; }
       continue;
@@ -191,7 +213,7 @@ async function matrix(ctx, { states, pages, label, gentle = false }) {
     const cases = [];
     for (const state of states) for (const p of pages) cases.push({ state, p });
     const rows = await pool(cases, gentle ? 2 : 4, async ({ state, p }) => {
-      const v = await visitWithRetry(browser, ctx, { path: p, seed: all[state].seed, cookies: true }, { expectBanner: state === 'none' });
+      const v = await visitWithRetry(browser, ctx, { path: p, seed: all[state].seed, cookies: true, gentle }, { expectBanner: state === 'none' });
       if (gentle) await sleep(ctx.pauseMs || 200);
       return { state, p, v };
     });
@@ -201,7 +223,9 @@ async function matrix(ctx, { states, pages, label, gentle = false }) {
     const sawClarity = new Set();
     const bannerTexts = { en: '', te: '' };
     const renderedTe = [];
+    let notMade = 0;
     for (const { state, p, v } of rows) {
+      if (v.skipped) { notMade++; continue; }
       const x = expectation(ctx, state, p);
       const seen = classify(ctx, v.third, p);
       const where = `${p} [${state}]`;
@@ -235,6 +259,9 @@ async function matrix(ctx, { states, pages, label, gentle = false }) {
       if (v.banner !== x.banner) add(x.banner ? 'banner missing' : 'banner shown though a choice exists', x.banner ? where + why(v) : where);
     }
 
+    // One line first (only the first few entries of a failure are shown): how much of the crawl the host's refusals cost.
+    const refusedVisits = rows.filter((r) => !r.v.skipped && r.v.slowDown.length).length;
+    if (notMade || refusedVisits) (bad['page errors'] = bad['page errors'] || []).unshift(`${refusedVisits + notMade} of ${rows.length} page visits could not be checked because the host refused the checker (${refusedVisits} refused on every try${notMade ? `, ${notMade} not made: the host was left alone once it kept refusing` : ''})`);
     const rule = (title, okLabel) => rep.ok(!bad[title] || bad[title].length === 0, okLabel, short(bad[title] || [], 4));
     const n = (s) => rows.filter((r) => r.state === s).length;
     const has = (s) => states.includes(s);
@@ -292,10 +319,11 @@ async function clicks(ctx, flows, { gentle = false } = {}) {
   const ver = (/CLARITY_CONSENT\s*=\s*'([^']+)'/.exec(trackerSrc) || [])[1];
   const browser = await launch();
   try {
-    const rows = await pool(flows, gentle ? 1 : 3, async ([p, btn]) => ({ p, btn, v: await visitWithRetry(browser, ctx, { path: p, cookies: true, click: btn }) }));
+    const rows = await pool(flows, gentle ? 1 : 3, async ([p, btn]) => ({ p, btn, v: await visitWithRetry(browser, ctx, { path: p, cookies: true, click: btn, gentle }) }));
     const bad = [];
     for (const { p, btn, v } of rows) {
       const seen = classify(ctx, v.third, p), name = nameOf(p), where = `${p} click ${btn === 'y' ? '"OK to analytics"' : '"Essential only"'}`;
+      if (v.skipped) { bad.push(`${where}: not made, the host kept refusing the checker`); continue; }
       if (v.slowDown.length) { bad.push(`${where}: ${slowText(v)}`); continue; } // a refused visit says nothing about the banner
       const before = bad.length;
       if (v.banner) bad.push(`${where}: banner still showing`);
@@ -338,6 +366,7 @@ async function disclosure(ctx, bannerTexts) {
     rep.ok(r.status === 200 && missing.length === 0, `the ${label} privacy policy names every tool the script can load (${tools.map((t) => t.tool).join(', ')})`, `missing: ${missing.join(', ')}`);
   }
   for (const [label, text] of [['English', bannerTexts.en], ['Telugu', bannerTexts.te]]) {
+    if (!text && ctx.hostRefusing) { rep.warn(`the ${label} cookie banner could not be read: the host refused the visits that would have shown it`); continue; }
     const missing = tools.filter((t) => !t.names.every((n) => (text || '').toLowerCase().includes(n.toLowerCase()))).map((t) => t.tool);
     rep.ok(!!text && missing.length === 0, `the ${label} cookie banner names every tool the script can load`, text ? `missing: ${missing.join(', ')}` : 'the banner did not show');
   }
