@@ -1,0 +1,140 @@
+#!/usr/bin/env node
+'use strict';
+// The website quality gate. Two suites:
+//
+//   node qa/run.js live  [--base URL] [--only a,b] [--wait-for-deploy MINUTES] [--self-test KIND]
+//       The real website. READ-ONLY (GET requests only): safe to run any time, nothing is created or sent.
+//       --self-test KIND points the same checks at a local copy broken on purpose instead (the live site is not contacted).
+//
+//   node qa/run.js local [--self-test price|missing-page|consent|all] [--only a,b] [--modes year-end,founding]
+//       A throwaway copy of the site started from this checkout, with payments and email replaced by stand-ins.
+//       --self-test breaks a COPY of the site on purpose to prove the checks turn red; the checkout itself is never touched.
+//
+// Exit code 0 = everything passed (warnings allowed), 1 = something failed, 2 = bad command line.
+// Results: qa/results/<suite>.json (and the GitHub run summary page when run in GitHub Actions).
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { Report } = require('./lib/report');
+const { Context, EXPECT, expectedPricing } = require('./lib/context');
+
+const PROJECT_DIR = path.resolve(__dirname, '..');
+const RESULTS_DIR = path.join(__dirname, 'results');
+
+function parseArgs(argv) {
+  const a = { suite: argv[0], only: null, base: null, waitForDeploy: 0, selfTest: null, modes: ['year-end', 'founding'] };
+  for (let i = 1; i < argv.length; i++) {
+    const k = argv[i];
+    if (k === '--only') a.only = argv[++i].split(',').map((s) => s.trim()).filter(Boolean);
+    else if (k === '--base') a.base = argv[++i];
+    else if (k === '--wait-for-deploy') a.waitForDeploy = Number(argv[++i]) || 0;
+    else if (k === '--self-test') a.selfTest = argv[++i];
+    else if (k === '--modes') a.modes = argv[++i].split(',').map((x) => x.trim()).filter(Boolean);
+    else { console.error('Unknown option: ' + k); process.exit(2); }
+  }
+  return a;
+}
+
+// Runs one check. A check that crashes counts as a failure: a silent skip must never look like a pass.
+async function run(rep, name, fn, only) {
+  if (only && !only.includes(name)) return;
+  const t0 = Date.now();
+  try { await fn(); } catch (e) {
+    rep.section('Check crashed: ' + name);
+    rep.fail(`the "${name}" check crashed instead of answering`, String((e && e.stack) || e).split('\n').slice(0, 4).join(' | '));
+  }
+  if (process.env.QA_TIMINGS) console.log(`   (${name}: ${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+}
+
+async function liveSuite(args) {
+  const rep = new Report(args.selfTest ? `Self-test: the live-site checks against a broken copy (${args.selfTest})` : 'Live site (read-only)');
+  let base = (args.base || EXPECT.liveBase).replace(/\/$/, '');
+  let projectDir = PROJECT_DIR, server = null, tmp = null;
+  if (args.selfTest) {
+    // The live-site checks run (GET only) against a local server that serves a copy broken on purpose. The live site is not contacted.
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fhw-qa-'));
+    const { breakCopy } = require('./selftest/break');
+    projectDir = breakCopy(PROJECT_DIR, path.join(tmp, 'broken'), args.selfTest);
+    server = await require('./lib/localserver').start({ projectDir, pricing: expectedPricing(), resultsDir: null });
+    base = server.base;
+    console.log(`SELF-TEST: the live-site checks are pointed at a local copy broken on purpose (${args.selfTest}), at ${base}. The real site is not contacted.`);
+  }
+  try {
+    const ctx = new Context({ rep, base, kind: 'live', projectDir, pricing: expectedPricing() });
+    console.log(`Live site check of ${base}, pricing mode expected today: ${ctx.pricing}. GET requests only.`);
+    const checks = {
+      drift: () => require('./checks/drift').waitForDeploy(ctx, args.waitForDeploy),
+      pages: () => require('./checks/pages')(ctx),
+      seo: () => require('./checks/seo')(ctx),
+      telugu: () => require('./checks/telugu')(ctx),
+      noprice: () => require('./checks/noprice')(ctx),
+      health: () => require('./checks/health')(ctx),
+      security: () => require('./checks/security')(ctx),
+      consent: () => require('./checks/consent').live(ctx),
+    };
+    for (const [name, fn] of Object.entries(checks)) await run(rep, name, fn, args.only);
+  } finally {
+    if (server) await server.stop();
+    if (tmp) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* temp files */ } }
+  }
+  return rep;
+}
+
+async function localSuite(args) {
+  const rep = new Report(args.selfTest ? `Self-test: broken copy (${args.selfTest})` : 'This commit (local copy, stand-in payments)');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fhw-qa-'));
+  let projectDir = PROJECT_DIR;
+  if (args.selfTest) {
+    const { breakCopy } = require('./selftest/break');
+    projectDir = breakCopy(PROJECT_DIR, path.join(tmp, 'broken'), args.selfTest);
+    console.log(`SELF-TEST: a copy of the site was broken on purpose (${args.selfTest}). The real files are untouched.`);
+  }
+  const { start } = require('./lib/localserver');
+  // Both pricing modes are exercised on every run, so the switch on 1 January is tested long before it happens.
+  for (const [i, pricing] of args.modes.entries()) {
+    rep.prefix = `[${pricing} prices] `;
+    const server = await start({ projectDir, pricing, resultsDir: RESULTS_DIR });
+    try {
+      const ctx = new Context({ rep, base: server.base, kind: 'local', projectDir, pricing, tmpDir: tmp });
+      ctx.server = server;
+      console.log(`\n##### Local copy on ${server.base}, pricing mode ${pricing}`);
+      const checks = {
+        pages: () => require('./checks/pages')(ctx),
+        seo: () => require('./checks/seo')(ctx),
+        telugu: () => require('./checks/telugu')(ctx),
+        noprice: () => require('./checks/noprice')(ctx),
+        health: () => require('./checks/health')(ctx),
+        security: () => require('./checks/security')(ctx),
+        drift: () => require('./checks/drift').once(ctx),
+        money: () => require('./checks/money')(ctx),
+        consent: () => require('./checks/consent').local(ctx, { full: i === 0 }),
+      };
+      for (const [name, fn] of Object.entries(checks)) await run(rep, name, fn, args.only);
+      const blocked = server.blockedCalls();
+      if (blocked.length) rep.warn('the local server tried to reach outside addresses (blocked by the test stand-in)', blocked.slice(0, 3));
+    } finally {
+      await server.stop();
+    }
+  }
+  rep.prefix = '';
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* temp files */ }
+  return rep;
+}
+
+(async () => {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.suite !== 'live' && args.suite !== 'local') {
+    console.error('Usage: node qa/run.js live|local [options]   (see the top of qa/run.js)');
+    process.exit(2);
+  }
+  const rep = args.suite === 'live' ? await liveSuite(args) : await localSuite(args);
+  const file = (args.selfTest ? 'selftest-' + args.suite + '-' + args.selfTest : args.suite);
+  rep.save(RESULTS_DIR, file);
+  const j = rep.toJSON();
+  console.log(`\n==== ${rep.name}: ${j.passed} passed, ${j.failed} failed, ${j.warned} warnings in ${j.durationSeconds} s ====`);
+  if (j.failed) {
+    console.log('FAILED CHECKS:');
+    for (const f of j.failures) console.log(` - ${f.section}: ${f.label}${f.detail ? ' -> ' + f.detail : ''}`);
+  }
+  process.exit(j.failed ? 1 : 0);
+})().catch((e) => { console.error('The QA runner itself crashed:', e); process.exit(1); });

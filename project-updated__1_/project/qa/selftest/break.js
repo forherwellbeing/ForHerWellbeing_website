@@ -1,0 +1,56 @@
+'use strict';
+// Proof that the checks really turn red. Makes a COPY of the project folder in a temporary place and breaks the copy on purpose.
+// The real files, the checkout and the live site are never touched.
+//
+//   price         a rupee price is written into the programme page (English and Telugu, both pricing versions)
+//   missing-page  a page the sitemap lists is deleted (the Telugu masterclass page)
+//   consent       the tracking script is changed so Google Analytics and the Meta pixel load before any choice
+//   all           the three together
+const fs = require('fs');
+const path = require('path');
+
+const KINDS = ['price', 'missing-page', 'consent', 'all'];
+// Not copied: packages (linked instead), saved data, these checks, git, the unrelated tools folder.
+const SKIP = new Set(['node_modules', 'qa', 'data', 'tools', '.git', '.github', 'results']);
+
+function copyProject(src, dst) {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const name of fs.readdirSync(src)) {
+    if (SKIP.has(name)) continue;
+    fs.cpSync(path.join(src, name), path.join(dst, name), { recursive: true });
+  }
+  if (fs.existsSync(path.join(src, 'node_modules'))) fs.symlinkSync(path.join(src, 'node_modules'), path.join(dst, 'node_modules'), 'dir');
+  fs.mkdirSync(path.join(dst, 'data'), { recursive: true });
+}
+
+function replaceOnce(file, from, to) {
+  const text = fs.readFileSync(file, 'utf8');
+  if (!text.includes(from)) throw new Error(`self-test could not break ${path.basename(file)}: the text it looks for is gone (${from.slice(0, 50)}). Update qa/selftest/break.js.`);
+  fs.writeFileSync(file, text.replace(from, to));
+}
+
+function breakPrice(dir) {
+  for (const f of ['site/programme.html', 'site/te/programme.html', 'site-2027/programme.html', 'site-2027/te/programme.html']) {
+    replaceOnce(path.join(dir, f), '</main>', '<p class="small">One-to-one consultation: only ₹2,500 this week</p></main>');
+  }
+}
+
+function breakMissingPage(dir) {
+  for (const f of ['site/te/masterclass.html', 'site-2027/te/masterclass.html']) fs.rmSync(path.join(dir, f), { force: true });
+}
+
+function breakConsent(dir) {
+  replaceOnce(path.join(dir, 'site/js/fhw-track.js'), 'if (loaded || !consented()) return; loaded = true;', 'if (loaded) return; loaded = true;');
+}
+
+// Returns the path of the broken copy.
+function breakCopy(projectDir, dst, kind) {
+  if (!KINDS.includes(kind)) throw new Error(`--self-test must be one of: ${KINDS.join(', ')}`);
+  copyProject(projectDir, dst);
+  if (kind === 'price' || kind === 'all') breakPrice(dst);
+  if (kind === 'missing-page' || kind === 'all') breakMissingPage(dst);
+  if (kind === 'consent' || kind === 'all') breakConsent(dst);
+  return dst;
+}
+
+module.exports = { breakCopy, KINDS };

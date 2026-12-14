@@ -1,0 +1,109 @@
+# Website QA: the quality gate for forherwellbeing.com
+
+Automatic checks that run in GitHub's cloud (the Mac can be off) so that a bad change cannot go live unnoticed. Nothing in this folder is part of the site and nothing here is served to visitors.
+
+| When | What runs | How long |
+|---|---|---|
+| Every push to `main` | **This commit**: the code checks on exactly that commit (stand-in payments and email). **The live site**: waits up to 12 minutes for Hostinger to deploy, then checks the live site against the commit | about 8 minutes |
+| Every pull request into `main` | The code checks only | about 6 minutes |
+| **Every day at 07:17 India time** (01:47 UTC) | The live site, read-only. Also checks that the live files still equal `main` | about 3 minutes |
+| By hand: Actions tab, Website QA, Run workflow | Either of the above, or a **self-test** that breaks a copy of the site on purpose to prove the alarm works | |
+
+The workflow is `.github/workflows/website-qa.yml`. It runs only in the private repo `forherwellbeing2025-design/forherwellbeing-website`. The checks never change the site: the live checks send GET requests only (the helper they use cannot send anything else), and the code checks run against a throwaway copy of the server with made-up keys and stand-ins for Razorpay and Resend (anything else that tries to leave the machine is refused).
+
+## What it checks
+
+**The live site (read-only)** and, with the same code, a local copy of this commit:
+
+| Area | Rule |
+|---|---|
+| Pages | Every address in `sitemap.xml` answers 200 (21 English, 20 Telugu), no redirects, complete HTML; every page has a title and description; every JSON block (Ask-us panel, structured data) is valid; unknown addresses answer 404 in English and Telugu; every script, style sheet, picture and internal link works |
+| SEO | Each page's canonical address and hreflang pairs equal the sitemap's; twins list each other; `x-default` is English; `<html lang>` is right; no `noindex`; `robots.txt` stays open and names the sitemap |
+| Telugu | In the text a visitor reads (page text, picture descriptions, the page title, the JSON strings the panels show, and the text as the browser renders it): no `^` (the joiner marker of `content_te.py`), no `[[ ]]` or `{{ }}` leftovers, no stray joiner marks; every Telugu page really is Telugu with `lang="te"`; the surname is never spelled ఎడిగ. A zero-width joiner after a virama and before a Telugu letter (వాట్సాప్‌లో) is correct Telugu and is allowed |
+| No price | No rupee sign, price data or price wording on any of 43 pages **and on the 41 pages that go live on 1 January** (`/preview-2027/`), in any public API (`/api/health`, `/api/schedule`), `llms.txt`, `robots.txt`, `sitemap.xml` or the site scripts; the consult buttons all say "Book a one-to-one consultation"; 144 WhatsApp links carry no price. The only places an amount may be: `/api/plans` (the pay pop-up reads it; it must equal the ladder in `expectations.json`) and `js/checkout.js` |
+| Health | `/api/health?strict=1` answers 200; payments, webhook, receipt sender, data folder outside the app, schedule guard, owner key and the 1 January pages are all on; the server is in the right pricing mode for today's date; the live Node is 22 |
+| Security | Server code, saved data, settings and these checks cannot be downloaded; owner-only addresses answer "not found" to a stranger; protective headers; `http://` redirects to `https://` |
+| Drift | Every page and script on the live site is byte for byte the file in this commit. After a push this is how "did it go live?" is answered |
+| Consent | In a real headless browser with the real `js/fhw-track.js` and the real pages, every third-party request is recorded and blocked (nothing ever reaches Google, Meta or Microsoft). No Google, Meta or Clarity request before a choice or after "Essential only"; Google and Meta after OK (Meta never on condition pages); **Clarity only on the 8 offer pages, English and Telugu, and only for a visitor who said OK under the new wording (`fhw_consent_v`)**; Clarity cookies deleted without Clarity consent; no other outside address except the ones listed in `expectations.json`; banner buttons do what they say; the privacy policy and the banner (English and Telugu) name every tool the script can load. On the live site only "no choice" and "Essential only" are tried |
+| Money path (this commit only) | `money/flow.js`: owner sign-in, leads, checkout, forged payment refused, webhook, receipts, Rs 1 owner test, unfinished-booking alert, lost-receipt flag, export and erase. Every plan is charged its amount |
+| Schedule guard (this commit only) | `money/schedule-check.js`: a date pushed from the CRM that carries a price never reaches a page; dates set on the owner page win |
+
+**Both pricing versions, every time.** The code checks run twice, once with the year-end prices and once with the founding prices (the server's rise date is moved), so the switch on 1 January is tested long before it happens.
+
+## Reading a red run
+
+1. Actions tab, the red run. The **summary page** lists what failed in plain words; the log has the same `FAIL` lines; failing checks also appear as red annotations.
+2. A line looks like `FAIL <rule> -> <what it found>`: the page, the quoted text, the host that was requested.
+3. If the live site is wrong and the last push is the cause, fix and push again; the next push re-checks the live site. If the change was **meant** (a new price, a new Clarity page, a new Telugu-free English page) change the matching line in `expectations.json` **in the same commit**. Never loosen a check to make it green.
+4. `Drift` red after a push usually means the deploy has not finished or failed in Hostinger (hPanel, Git, deployments); red every day with nothing pushed means someone changed the live files by hand.
+5. A WARN never turns a run red. Today's warnings: emails that failed to send in the last 24 hours (a customer may be missing a receipt; see `/owner`).
+
+## The alert: how a red run reaches the owner
+
+When a run is red, up to three messages go out. The last job of the workflow, `Tell the owner`, sends the second and the third.
+
+1. **GitHub's own "run failed" email**, to the notification address of the GitHub account. The account's Actions notifications are already "failed workflows only", so green runs are silent. Today that address is `forherwellbeing2025@gmail.com`, whose mailbox is 97% full, so these emails can be lost. **The fix (recommended: two minutes, no secret, nothing to store):** GitHub > Settings > Emails > add `forherwellbeing.official@gmail.com` (GitHub sends a verification link to that inbox: open it) > Settings > Notifications > Default notifications email > choose `forherwellbeing.official@gmail.com`. From then on every GitHub email, including the issue below, goes to the .official inbox.
+2. **A GitHub issue** titled "Website QA is failing" (label `qa-alert`) that says what failed and links to the run: opened on the first red run, commented on by each later red run, closed by the first green run. It needs no secret and is also on the repo's Issues tab and the GitHub phone app.
+3. **Optional extra, one secret: a plain-English email through Resend** to `forherwellbeing.official@gmail.com` (sender `care@forherwellbeing.com`, the service that already sends the receipts). It does not depend on GitHub's notification settings. It is sent only if the repository has the secret `FHW_ALERT_RESEND_KEY`. Setting it up is the owner's one-time job (nobody else needs to see the key):
+   1. Resend (signed in as the .official account) > API Keys > Create API Key > name `GitHub website QA`, permission **Sending access**, domain `forherwellbeing.com` > copy the key.
+   2. GitHub > the repo `forherwellbeing-website` > Settings > Secrets and variables > Actions > New repository secret > Name `FHW_ALERT_RESEND_KEY`, paste the key > Add secret. (A Sending-access key can send mail as `care@forherwellbeing.com`, so keep it in this one place only.)
+   3. Test: Actions > Website QA > Run workflow > `self_test` = `price`, tick `send_alert` > Run. The run turns red on purpose and the email arrives within a minute. (The issue it opens closes itself on the next green run, or close it by hand.)
+   To send to another address, add a repository *variable* (not a secret) `FHW_ALERT_TO`.
+
+Nothing about alerts needs a token to be shared with anyone.
+
+## Prove it works (self-test)
+
+A self-test copies the site into a temporary folder, breaks the copy on purpose and runs the checks on it. It never pushes anything, never changes the checkout and never touches the live site.
+
+```
+cd project-updated__1_/project/qa
+npm ci
+node run.js local --self-test price          # a rupee price written into the programme page
+node run.js local --self-test missing-page   # the Telugu masterclass page deleted
+node run.js local --self-test consent        # Google and Meta loading before any choice
+node run.js local --self-test all
+node run.js live  --self-test missing-page   # the live-site checks pointed at a broken local copy
+```
+
+Each must exit with code 1 and list the broken rule. In GitHub: Actions > Website QA > Run workflow > choose `self_test`. The run is named "Website QA SELF-TEST ..." and is red by design; its alert is only printed unless `send_alert` is ticked.
+
+## Running the checks by hand
+
+Node 22 (the live site runs Node 22).
+
+```
+cd project-updated__1_/project && npm ci      # the site's own packages, needed for the local copy
+cd qa && npm ci                                # Playwright (browser driver)
+npx playwright-core install chromium           # once; or on a Mac with Chrome: export QA_BROWSER_CHANNEL=chrome
+node run.js live                               # the live site, read-only; add --only pages,seo,noprice to run part of it
+node run.js local                              # this checkout in a throwaway server; add --modes year-end to run one pricing version
+```
+
+`--only` takes any of `drift, pages, seo, telugu, noprice, health, security, consent` (live) or those plus `money` (local). Results are written to `qa/results/` (JSON, plus the server logs); that folder is not committed. `QA_TIMINGS=1` prints how long each check took.
+
+Run `node run.js local` before pushing a change to pages, scripts or the server: it tests your working copy, not only the last commit.
+
+## Changing the rules
+
+`expectations.json` holds every owner decision the checks enforce (prices, which pages may load Clarity, which tools are named in the privacy policy, which switches must be on, banned Telugu spellings). Every key starting with `_` is a note. `lib/prices.js` holds what counts as a price. A new third-party tool in `js/fhw-track.js` fails the check until it is named in the privacy policy and the banner (English and Telugu) and listed under `trackerTools`.
+
+## If GitHub refuses the workflow file
+
+Pushes with the deploy key normally may add `.github/workflows/`. If GitHub ever refuses one ("refusing to allow ... to create or update workflow"), add the file in the browser instead: GitHub > the repo > Add file > Create new file > name it `.github/workflows/website-qa.yml` > paste the contents of that file from this repository > Commit directly to `main`. No token is involved.
+
+## Cost and limits
+
+About 8 minutes per push and 3 minutes per day on GitHub's free Linux runners (private repositories get 2,000 minutes a month; this uses roughly 600 at 10 pushes a week). A newer push cancels the older run's wait. `GITHUB_TOKEN` has read access to the code, and write access to issues only in the alert job. If the GitHub account is ever renamed, change `forherwellbeing2025-design` in the three `if:` lines of the workflow (they stop the copy in the old public repo from running).
+
+## Files
+
+```
+run.js              the two suites (live, local) and their options
+expectations.json   the owner's rules, in one place
+lib/                report recorder, GET-only HTTP helper, HTML and sitemap readers, price patterns, throwaway-server starter
+checks/             pages, seo, telugu, noprice, health, security, drift, consent, money
+money/              flow.js, schedule-check.js (from website-build/qa-harness) and mock-net.js (stand-ins for Razorpay and Resend)
+selftest/break.js   breaks a copy of the site on purpose
+alert/alert.js      email + GitHub issue
+```

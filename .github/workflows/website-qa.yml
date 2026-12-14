@@ -1,0 +1,165 @@
+# Website QA: the quality gate for forherwellbeing.com. It runs, in GitHub's cloud (the Mac can be off):
+#   - on every push to main: the code checks on this exact commit, and the live site once Hostinger has deployed it
+#   - on every pull request into main: the code checks only
+#   - every day at 07:17 India time (01:47 UTC): the live site, read-only
+#   - by hand: Actions tab > Website QA > Run workflow (with an optional self-test that breaks a COPY of the site on purpose)
+# What the checks are, how to read a red run and the alert route: project-updated__1_/project/qa/README.md
+# Nothing here changes the site. The live checks send GET requests only; the code checks use stand-ins for Razorpay and Resend.
+
+name: Website QA
+
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch' && inputs.self_test != 'none' && format('Website QA SELF-TEST: {0} broken on purpose in a copy', inputs.self_test)
+  || github.event_name == 'schedule' && 'Website QA: daily watch of the live site'
+  || github.event_name == 'pull_request' && 'Website QA: pull request'
+  || github.event_name == 'workflow_dispatch' && 'Website QA: started by hand'
+  || 'Website QA: after a push to main' }}
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '47 1 * * *' # 01:47 UTC = 07:17 India time, every day (not on the hour: GitHub is busiest then)
+  workflow_dispatch:
+    inputs:
+      self_test:
+        description: 'Prove the checks work: break a COPY of the site on purpose inside this run (nothing is pushed, the live site is not touched). The run should turn RED.'
+        type: choice
+        default: none
+        options: [none, price, missing-page, consent, all]
+      send_alert:
+        description: 'With a self-test: really send the alert (email if the alert key is set, and the GitHub issue). Off = the alert text is only printed in the log.'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-qa-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
+env:
+  CI: 'true'
+  PROJECT: project-updated__1_/project
+
+jobs:
+  # ---- 1. this commit: the code, with stand-in payments and email --------------------------------------------------------------------
+  repo:
+    name: This commit (code checks, stand-in payments)
+    if: github.repository_owner == 'forherwellbeing2025-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22 # the live site runs Node 22
+          cache: npm
+          cache-dependency-path: |
+            project-updated__1_/project/package-lock.json
+            project-updated__1_/project/qa/package-lock.json
+      - name: Install the site's packages
+        run: npm ci
+        working-directory: ${{ env.PROJECT }}
+      - name: Install the checks' packages
+        run: npm ci
+        working-directory: ${{ env.PROJECT }}/qa
+      - name: Remember the test browser between runs
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('project-updated__1_/project/qa/package-lock.json') }}
+      - name: Install the test browser
+        run: npx playwright-core install --with-deps chromium
+        working-directory: ${{ env.PROJECT }}/qa
+      - name: Run the code checks
+        run: node run.js local ${{ github.event_name == 'workflow_dispatch' && inputs.self_test != 'none' && format('--self-test {0}', inputs.self_test) || '' }}
+        working-directory: ${{ env.PROJECT }}/qa
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: results-repo
+          path: ${{ env.PROJECT }}/qa/results/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # ---- 2. the live site: read-only ----------------------------------------------------------------------------------------------------
+  live:
+    name: The live site (read-only GET requests)
+    if: github.repository_owner == 'forherwellbeing2025-design' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7 # the live pages are compared with the files in this commit
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: project-updated__1_/project/qa/package-lock.json
+      - name: Install the checks' packages
+        run: npm ci
+        working-directory: ${{ env.PROJECT }}/qa
+      - name: Remember the test browser between runs
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('project-updated__1_/project/qa/package-lock.json') }}
+      - name: Install the test browser
+        run: npx playwright-core install --with-deps chromium
+        working-directory: ${{ env.PROJECT }}/qa
+      - name: Check the live site
+        id: first
+        continue-on-error: true # a first failure is looked at again below before anyone is told
+        # After a push, Hostinger needs about two minutes to deploy: wait up to 12 minutes for the live files to equal this commit.
+        # In a self-test the same live-site checks are pointed at a local copy broken on purpose; the real site is not contacted.
+        run: node run.js live ${{ github.event_name == 'workflow_dispatch' && inputs.self_test != 'none' && format('--self-test {0}', inputs.self_test) || github.event_name == 'push' && '--wait-for-deploy 12' || '' }}
+        working-directory: ${{ env.PROJECT }}/qa
+      - name: Look again in 5 minutes (a short outage or a slow deploy should not raise an alarm)
+        if: steps.first.outcome == 'failure' && (github.event_name != 'workflow_dispatch' || inputs.self_test == 'none')
+        run: |
+          echo "::warning::The first look at the live site found problems (see the step above). Looking again in 5 minutes."
+          sleep 300
+          node run.js live
+        working-directory: ${{ env.PROJECT }}/qa
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: results-live
+          path: ${{ env.PROJECT }}/qa/results/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # ---- 3. tell the owner ----------------------------------------------------------------------------------------------------------------
+  alert:
+    name: Tell the owner
+    needs: [repo, live]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.repository_owner == 'forherwellbeing2025-design' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write # to open, update and close the "Website QA is failing" issue
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Fetch the results of the other jobs
+        continue-on-error: true # a job that failed before its checks ran has none
+        uses: actions/download-artifact@v8
+        with:
+          pattern: results-*
+          merge-multiple: true
+          path: ${{ env.PROJECT }}/qa/results
+      - name: Email the owner and write the issue (only when something failed)
+        run: node alert/alert.js --results results --repo '${{ needs.repo.result }}' --live '${{ needs.live.result }}' ${{ github.event_name == 'workflow_dispatch' && inputs.self_test != 'none' && inputs.send_alert != true && '--dry-run' || '' }}
+        working-directory: ${{ env.PROJECT }}/qa
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RESEND_KEY: ${{ secrets.FHW_ALERT_RESEND_KEY }} # optional: a Resend key that can only send mail (see qa/README.md)
+          ALERT_TO: ${{ vars.FHW_ALERT_TO }} # optional: defaults to the .official address

@@ -1,0 +1,62 @@
+{
+  "_about": "What the checks hold the website to. Every line here is an owner decision from GROWTH-STACK.md (privacy, prices, pages). A check that goes red because the site changed on purpose is fixed by changing the line here in the same commit; never by loosening a check quietly.",
+
+  "liveBase": "https://www.forherwellbeing.com",
+  "canonicalHost": "https://www.forherwellbeing.com",
+
+  "_priceRiseAt": "From this moment (India time) the server switches itself to the founding prices and serves the pages built in site-2027/. It must match PRICE_RISE_AT in server/index.js.",
+  "priceRiseAt": "2027-01-01T00:00:00+05:30",
+
+  "_planAmounts": "What /api/plans must say (rupees). This is the only public place an amount may appear: the pay pop-up reads it. Update it only when the owner changes a price.",
+  "planAmounts": {
+    "year-end": { "masterclass": 99, "root-plate-review": 499, "consult": 1000, "root-cause-90": 15000 },
+    "founding": { "masterclass": 99, "root-plate-review": 499, "consult": 2500, "root-cause-90": 30000 }
+  },
+
+  "minSitemapUrls": 40,
+  "_englishOnlyPages": "English pages that have no Telugu twin on purpose. Any other English page without a twin is shown as a warning.",
+  "englishOnlyPages": ["/journey.html"],
+
+  "_clarityPages": "Microsoft Clarity may load ONLY on these pages (English and Telugu) and only for a visitor who said OK under the Clarity wording. Adding a page is a privacy decision (GROWTH-STACK.md section 8).",
+  "clarityPages": ["index", "programme", "review", "masterclass", "about", "abroad", "root-plate", "videos"],
+  "_conditionPages": "Pages about a health condition: the Meta pixel never loads on them (and neither does Clarity).",
+  "conditionPages": ["pcos", "weight", "lower-weight", "fertility", "journey"],
+
+  "_trackerFamilies": "Which hosts count as Google, Meta and Clarity. A request to any of them before a choice, or after Essential only, is a failure.",
+  "trackerFamilies": {
+    "Google": ["googletagmanager.com", "google-analytics.com", "analytics.google.com", "doubleclick.net", "googleadservices.com", "googlesyndication.com", "google.com", "googleapis.com", "gstatic.com", "youtube.com", "youtube-nocookie.com", "ytimg.com", "googlevideo.com"],
+    "Meta": ["facebook.com", "facebook.net", "fbcdn.net", "instagram.com", "cdninstagram.com"],
+    "Clarity": ["clarity.ms", "bing.com"]
+  },
+
+  "_trackerTools": "Every host the tracking script (js/fhw-track.js) can load, the tool it belongs to, and the name the privacy policy and the cookie banner must use for it. A new host in the script that is not listed here fails the check: name it in the policy and banner (English and Telugu) first.",
+  "trackerTools": [
+    { "host": "googletagmanager.com", "tool": "Google Analytics", "names": ["Google Analytics"] },
+    { "host": "connect.facebook.net", "tool": "Meta Pixel", "names": ["Meta"] },
+    { "host": "clarity.ms", "tool": "Microsoft Clarity", "names": ["Microsoft Clarity"] }
+  ],
+  "_linkOnlyHosts": "Addresses that appear in the site scripts only as links (never loaded as a script or a picture).",
+  "linkOnlyHosts": ["wa.me", "www.forherwellbeing.com", "forherwellbeing.com"],
+  "_payTools": "Hosts the pay pop-up script (js/checkout.js) loads when someone presses Pay.",
+  "payTools": [
+    { "host": "checkout.razorpay.com", "tool": "Razorpay", "names": ["Razorpay"] }
+  ],
+
+  "_thirdPartyAllowedBeforeConsent": "Third-party requests that are known and allowed before any choice. Anything else a page requests from outside forherwellbeing.com before consent fails the check.",
+  "thirdPartyAllowedBeforeConsent": [
+    { "host": "cdnjs.cloudflare.com", "pages": ["/journey.html"], "why": "The animation library (GSAP) on the journey page. Not an analytics tool. Hosting the two files on our own server would remove this request." }
+  ],
+
+  "_healthMustBeTrue": "Switches that are on today and must stay on. /api/health?strict=1 itself answers 503 when payments or the receipt sender stop; these add the rest.",
+  "healthMustBeTrue": ["ok", "payments", "webhook", "email", "emailFromSet", "notify", "dataOutsideApp", "unfinishedAlert", "scheduleGuard", "pages2027", "dailySummary", "ownerKey"],
+  "healthMustBeFalse": ["preview"],
+
+  "_privatePaths": "Must never be downloadable from the public site.",
+  "privatePaths": ["/server/index.js", "/server/owner.html", "/package.json", "/package-lock.json", "/data/orders.json", "/data/inquiries.json", "/.env", "/node_modules/express/package.json", "/qa/README.md", "/qa/run.js", "/.github/workflows/website-qa.yml", "/tools/"],
+  "_adminClosedPaths": "Owner-only data: a stranger gets 'not found', never data.",
+  "adminClosedPaths": ["/api/inquiries", "/api/admin/summary", "/api/admin/export/orders", "/api/admin/abandoned", "/api/admin/email-preview", "/api/admin/order/x"],
+
+  "_teluguBanned": "Spellings that must never appear on a Telugu page. Deepthi's surname is written with the long EE (ఈడిగ), never ఎడిగ (decision of 10 Dec 2026).",
+  "teluguBanned": ["ఎడిగ"],
+  "teluguMinChars": 150
+}

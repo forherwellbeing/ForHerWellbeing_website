@@ -1,0 +1,18 @@
+{
+  "name": "fhw-website-qa",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Automatic checks for the For Her Wellbeing website: run on every push and once a day by GitHub Actions. Not part of the site; nothing here is served.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "local": "node run.js local",
+    "live": "node run.js live",
+    "selftest": "node run.js local --self-test all"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.0"
+  }
+}

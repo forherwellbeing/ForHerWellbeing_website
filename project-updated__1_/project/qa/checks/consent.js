@@ -1,0 +1,300 @@
+'use strict';
+// Cookie consent, tested in a real (headless) browser with the site's real js/fhw-track.js and the real built pages.
+//
+// Every request to an address outside forherwellbeing.com is recorded and then BLOCKED inside the browser, so nothing ever reaches
+// Google, Meta or Microsoft, not even when a page tries. The rules (GROWTH-STACK.md section 8, js/fhw-track.js):
+//   - No Google, Meta or Clarity request before a choice, and none after "Essential only".
+//   - After "OK to analytics": Google Analytics, and the Meta pixel except on pages about a health condition.
+//   - Clarity ONLY on the offer pages listed in expectations.json, and ONLY for a visitor who said OK under the new wording
+//     (stored as fhw_consent_v). An OK given before that wording, or under an older version, does not switch Clarity on.
+//   - Clarity cookies (_clck, _clsk) are deleted whenever Clarity has no consent.
+//   - The privacy policy and the banner name every third-party tool the script can load.
+// On the live site only the "no choice" and "Essential only" states are tried: with consent the same files run on the identical
+// repository copy (the drift check proves it is identical), so the live site is never made to count a consenting visit.
+const { pool } = require('../lib/http');
+const H = require('../lib/html');
+const { scanText } = require('./telugu');
+
+const short = (arr, n = 5) => arr.slice(0, n).concat(arr.length > n ? ['... +' + (arr.length - n) + ' more'] : []);
+const hostOf = (u) => { try { return new URL(u).hostname; } catch (e) { return ''; } };
+const hostIn = (host, list) => list.some((d) => host === d || host.endsWith('.' + d));
+
+// The name of a page as the rules see it: "/te/pcos.html" -> "pcos", "/" and "/te/" -> "index".
+const nameOf = (p) => {
+  const last = p.split('?')[0].replace(/^\/te(\/|$)/, '/').replace(/\/+$/, '').split('/').pop().replace(/\.html$/, '');
+  return last || 'index';
+};
+
+async function launch() {
+  const { chromium } = require('playwright-core');
+  return chromium.launch({ headless: true, channel: process.env.QA_BROWSER_CHANNEL || undefined });
+}
+
+// One visit: a fresh browser profile, a stored choice (or none), optionally a click on the banner. Returns what happened.
+async function visit(browser, ctx, { path, seed = {}, cookies = false, click = null }) {
+  const own = new Set([new URL(ctx.base).hostname]);
+  const prod = new URL(ctx.expect.canonicalHost).hostname;
+  const context = await browser.newContext({ viewport: { width: 1000, height: 700 }, locale: 'en-IN', serviceWorkers: 'block' });
+  const third = [], writes = [], errors = [];
+  try {
+    await context.route('**/*', (route) => {
+      const req = route.request();
+      const url = req.url();
+      if (/^(data|blob|about):/i.test(url)) return route.continue();
+      const host = hostOf(url);
+      if (own.has(host)) {
+        if (!['GET', 'HEAD'].includes(req.method())) { writes.push(`${req.method()} ${url}`); return route.abort(); } // nothing is ever sent
+        if (['image', 'media', 'font'].includes(req.resourceType())) return route.abort(); // not needed, saves time and bandwidth
+        return route.continue();
+      }
+      if (host === prod || host === 'forherwellbeing.com') return route.abort(); // a local copy never calls the live site
+      third.push({ url, host, type: req.resourceType() });
+      return route.abort('blockedbyclient');
+    });
+    if (Object.keys(seed).length) await context.addInitScript((s) => { try { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } }, seed);
+    if (cookies) await context.addCookies([{ name: '_clck', value: 'abc', url: ctx.base }, { name: '_clsk', value: 'def', url: ctx.base }]);
+    const page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(String((e && e.message) || e)));
+    let status = 0;
+    try { const resp = await page.goto(ctx.base + path, { waitUntil: 'load', timeout: 30000 }); status = resp ? resp.status() : 0; } catch (e) { errors.push('page did not load: ' + e.message); }
+    await page.waitForTimeout(300);
+    if (click) {
+      const b = page.locator('#fhw-cookie .' + click);
+      if (await b.count()) { await b.first().click(); await page.waitForTimeout(300); } else errors.push('no banner button .' + click);
+    }
+    const snap = await page.evaluate(() => ({
+      tracker: [...document.scripts].some((s) => /fhw-track\.js/.test(s.getAttribute('src') || '')),
+      banner: !!document.getElementById('fhw-cookie'),
+      bannerText: document.getElementById('fhw-cookie') ? document.getElementById('fhw-cookie').innerText : '',
+      stored: localStorage.getItem('fhw_cookie'), ver: localStorage.getItem('fhw_consent_v'),
+      defined: { gtag: typeof window.gtag, fbq: typeof window.fbq, clarity: typeof window.clarity, dataLayer: typeof window.dataLayer },
+      clarityCalls: window.clarity && window.clarity.q ? JSON.stringify(Array.from(window.clarity.q, (a) => Array.from(a))) : null,
+      text: document.body ? document.body.innerText : '',
+    })).catch((e) => { errors.push('could not read the page: ' + e.message); return { tracker: false, banner: false, bannerText: '', stored: null, ver: null, defined: {}, clarityCalls: null, text: '' }; });
+    const jar = (await context.cookies()).map((c) => c.name);
+    return { path, status, ...snap, third, writes, errors, clarityCookies: jar.filter((n) => n === '_clck' || n === '_clsk') };
+  } finally {
+    await context.close();
+  }
+}
+
+const STATES = (ver) => ({
+  none: { seed: {} },
+  essential: { seed: { fhw_cookie: 'essential' } },
+  'accepted-old': { seed: { fhw_cookie: 'accepted' } },                                  // OK given before Clarity was named
+  'accepted-stale': { seed: { fhw_cookie: 'accepted', fhw_consent_v: 'clarity-2000-01-01' } }, // OK under some older wording
+  accepted: { seed: { fhw_cookie: 'accepted', fhw_consent_v: ver } },
+});
+
+// What each state is expected to do on a page that carries the tracker.
+function expectation(ctx, state, p) {
+  const name = nameOf(p);
+  const consented = state.startsWith('accepted');
+  return {
+    google: consented,
+    meta: consented && !ctx.expect.conditionPages.includes(name),
+    clarity: state === 'accepted' && ctx.expect.clarityPages.includes(name),
+    cookiesKept: state === 'accepted',
+    banner: state === 'none',
+  };
+}
+
+function classify(ctx, third, p) {
+  const fam = ctx.expect.trackerFamilies;
+  const seen = { google: false, meta: false, clarity: false, other: [] };
+  for (const t of third) {
+    if (hostIn(t.host, fam.Clarity)) seen.clarity = true;
+    else if (hostIn(t.host, fam.Meta)) seen.meta = true;
+    else if (hostIn(t.host, fam.Google)) seen.google = true;
+    else if (!ctx.expect.thirdPartyAllowedBeforeConsent.some((a) => a.host === t.host && a.pages.includes(p.split('?')[0]))) seen.other.push(t.host);
+  }
+  return seen;
+}
+
+// ---- the matrix -----------------------------------------------------------------------------------------------------------------
+async function matrix(ctx, { states, pages, label }) {
+  const { rep, expect } = ctx;
+  const trackerSrc = (await ctx.page('/js/fhw-track.js')).text;
+  const ver = (/CLARITY_CONSENT\s*=\s*'([^']+)'/.exec(trackerSrc) || [])[1];
+  rep.ok(!!ver && /fhw_consent_v/.test(trackerSrc), 'js/fhw-track.js stores an OK under a version of the wording (fhw_consent_v)', ver || 'no CLARITY_CONSENT found');
+  if (!ver) return;
+  const all = STATES(ver);
+  const browser = await launch();
+  try {
+    const cases = [];
+    for (const state of states) for (const p of pages) cases.push({ state, p });
+    const rows = await pool(cases, 4, async ({ state, p }) => ({ state, p, v: await visit(browser, ctx, { path: p, seed: all[state].seed, cookies: true }) }));
+
+    const bad = {};
+    const add = (title, msg) => { (bad[title] = bad[title] || []).push(msg); };
+    const sawClarity = new Set();
+    const bannerTexts = { en: '', te: '' };
+    const renderedTe = [];
+    for (const { state, p, v } of rows) {
+      const x = expectation(ctx, state, p);
+      const seen = classify(ctx, v.third, p);
+      const where = `${p} [${state}]`;
+      const consented = state.startsWith('accepted');
+      const isCondition = expect.conditionPages.includes(nameOf(p));
+      if (v.status >= 500) add('page errors', `${where} answered ${v.status}`);
+      for (const e of v.errors) add('script errors', `${where}: ${e}`);
+      for (const w of v.writes) add('writes', `${where}: ${w}`);
+      if (seen.other.length) add('unknown third party', `${where} asked for ${[...new Set(seen.other)].join(', ')}`);
+      if (!v.tracker) {
+        // A page without the tracker must stay silent in every state.
+        if (seen.google || seen.meta || seen.clarity) add('no-tracker page loaded a tracker', where);
+        continue;
+      }
+      if (state === 'none' && /^\/te(\/|$)/.test(p) && !/404/.test(p)) renderedTe.push({ p, text: v.text });
+      if (state === 'none') { const k = /^\/te(\/|$)/.test(p) ? 'te' : 'en'; if (!bannerTexts[k] && v.bannerText) bannerTexts[k] = v.bannerText; }
+      if (seen.google !== x.google) add(x.google ? 'Google Analytics missing after OK' : 'Google request without consent', where);
+      if (seen.meta !== x.meta) add(x.meta ? 'Meta pixel missing after OK' : (consented && isCondition ? 'Meta on a condition page' : 'Meta request without consent'), where);
+      if (seen.clarity !== x.clarity) add(x.clarity ? 'Clarity missing on an allowed page' : (state === 'accepted' ? 'Clarity on a page that is not allowed' : 'Clarity without Clarity consent'), where);
+      if (seen.clarity) sawClarity.add(p);
+      // The script must not even define the tracker functions without consent.
+      if (!consented && state !== 'accepted' && (v.defined.gtag !== 'undefined' || v.defined.fbq !== 'undefined' || v.defined.clarity !== 'undefined')) add('tracker defined without consent', `${where}: ${JSON.stringify(v.defined)}`);
+      // Clarity must be told "analytics yes, ads no", and only when it runs.
+      const want = '[["consentv2",{"ad_Storage":"denied","analytics_Storage":"granted"}]]';
+      if (x.clarity && v.clarityCalls !== want) add('Clarity consent call wrong', `${where}: ${v.clarityCalls}`);
+      if (!x.clarity && v.clarityCalls) add('tracker defined without consent', `${where}: Clarity was called without Clarity consent`);
+      // Clarity's own cookies are cleared unless the visitor consented under the new wording; kept (not wrongly cleared) when they did.
+      if (!x.cookiesKept && v.clarityCookies.length) add('Clarity cookies not cleared', `${where}: ${v.clarityCookies.join(',')}`);
+      if (x.cookiesKept && v.clarityCookies.length !== 2) add('cookies wrongly cleared while consented', where);
+      if (v.banner !== x.banner) add(x.banner ? 'banner missing' : 'banner shown though a choice exists', where);
+    }
+
+    const rule = (title, okLabel) => rep.ok(!bad[title] || bad[title].length === 0, okLabel, short(bad[title] || [], 4));
+    const n = (s) => rows.filter((r) => r.state === s).length;
+    const has = (s) => states.includes(s);
+    rep.section(`Consent (${label}): ${rows.length} page visits with the real js/fhw-track.js`);
+    if (has('none')) rule('Google request without consent', `no Google request before a choice (${n('none')} page visits)`);
+    if (has('none')) rule('Meta request without consent', `no Meta request before a choice (${n('none')} page visits)`);
+    if (has('none') || has('essential')) rule('Clarity without Clarity consent', `no Clarity request without Clarity consent (${rows.filter((r) => r.state !== 'accepted').length} visits: no choice, "Essential only", and an OK given under older wording)`);
+    if (has('essential')) {
+      rep.ok(!rows.filter((r) => r.state === 'essential').some((r) => classify(ctx, r.v.third, r.p).google || classify(ctx, r.v.third, r.p).meta || classify(ctx, r.v.third, r.p).clarity), `after "Essential only" no Google, Meta or Clarity request (${n('essential')} page visits)`);
+    }
+    rule('unknown third party', 'no other outside address is requested by any page, except the ones listed in expectations.json');
+    rule('tracker defined without consent', 'without consent the tracker functions (gtag, fbq, clarity) are not even defined');
+    rule('Clarity cookies not cleared', 'Clarity cookies (_clck, _clsk) are deleted whenever Clarity has no consent');
+    rule('no-tracker page loaded a tracker', 'a page that does not carry the tracker script never loads one');
+    rule('page errors', 'every page loads without a server error');
+    rule('writes', 'the pages never send a request that changes anything (POST, PUT) while only reading');
+    rule('script errors', 'no script error on any page');
+    rule('banner missing', 'the privacy banner shows on every page until a choice is made');
+    rule('banner shown though a choice exists', 'the banner stays away once a choice is stored');
+    if (has('accepted-old')) {
+      rule('Google Analytics missing after OK', 'after an OK, Google Analytics loads');
+      rule('Meta pixel missing after OK', 'after an OK, the Meta pixel loads (except on condition pages)');
+      rule('Meta on a condition page', 'the Meta pixel never loads on a page about a health condition');
+    }
+    if (has('accepted')) {
+      rule('Clarity missing on an allowed page', 'after an OK under the new wording, Clarity loads on the allowed offer pages');
+      rule('Clarity on a page that is not allowed', 'Clarity never loads outside the allowed offer pages');
+      rule('Clarity consent call wrong', 'Clarity is told "analytics yes, ads no" (consentv2)');
+      rule('cookies wrongly cleared while consented', 'Clarity cookies are kept for a visitor who consented under the new wording');
+      const wantPaths = pages.filter((p) => expect.clarityPages.includes(nameOf(p)) && !/404/.test(p) && p !== '/owner');
+      const missing = wantPaths.filter((p) => !sawClarity.has(p));
+      const extra = [...sawClarity].filter((p) => !wantPaths.includes(p));
+      rep.ok(missing.length === 0 && extra.length === 0, `Clarity was requested on exactly the ${wantPaths.length} allowed paths (${expect.clarityPages.join(', ')}; English and Telugu)`, `missing ${short(missing, 3).join(' ')} | extra ${short(extra, 3).join(' ')}`);
+    }
+    // The Telugu text a visitor really sees (after the page's scripts ran, with the banner on screen) is clean as well.
+    if (renderedTe.length) {
+      const hits = [];
+      for (const { p, text } of renderedTe) for (const f of scanText(text, 'rendered')) hits.push(`${p}: ${f.rule} (${f.where})`);
+      rep.ok(hits.length === 0, `the Telugu text as the browser shows it (${renderedTe.length} pages, banner included) has no "^", "[[" or stray joiner`, short(hits, 3));
+    }
+    return { bannerTexts };
+  } finally {
+    await browser.close();
+  }
+}
+
+// ---- what clicking the banner does ---------------------------------------------------------------------------------------------
+async function clicks(ctx, flows) {
+  const { rep, expect } = ctx;
+  const trackerSrc = (await ctx.page('/js/fhw-track.js')).text;
+  const ver = (/CLARITY_CONSENT\s*=\s*'([^']+)'/.exec(trackerSrc) || [])[1];
+  const browser = await launch();
+  try {
+    const rows = await pool(flows, 3, async ([p, btn]) => ({ p, btn, v: await visit(browser, ctx, { path: p, cookies: true, click: btn }) }));
+    const bad = [];
+    for (const { p, btn, v } of rows) {
+      const seen = classify(ctx, v.third, p), name = nameOf(p), where = `${p} click ${btn === 'y' ? '"OK to analytics"' : '"Essential only"'}`;
+      if (v.banner) bad.push(`${where}: banner still showing`);
+      if (btn === 'n') {
+        if (v.stored !== 'essential' || v.ver !== null) bad.push(`${where}: stored ${v.stored}/${v.ver}`);
+        if (seen.google || seen.meta || seen.clarity || v.third.length) bad.push(`${where}: requested ${v.third.map((t) => t.host).join(',')}`);
+        if (v.clarityCookies.length) bad.push(`${where}: Clarity cookies left`);
+      } else {
+        if (v.stored !== 'accepted' || v.ver !== ver) bad.push(`${where}: stored ${v.stored}/${v.ver}, expected accepted/${ver}`);
+        if (!seen.google) bad.push(`${where}: no Google Analytics`);
+        if (seen.meta === expect.conditionPages.includes(name)) bad.push(`${where}: Meta ${seen.meta ? 'loaded on a condition page' : 'missing'}`);
+        if (seen.clarity !== expect.clarityPages.includes(name)) bad.push(`${where}: Clarity ${seen.clarity ? 'loaded on a page that is not allowed' : 'missing on an allowed page'}`);
+      }
+      for (const e of v.errors) bad.push(`${where}: ${e}`);
+    }
+    rep.ok(bad.length === 0, `clicking the banner does what it says (${rows.length} flows: "Essential only" and "OK to analytics", English and Telugu, offer, condition and form pages)`, short(bad, 4));
+  } finally {
+    await browser.close();
+  }
+}
+
+// ---- the privacy policy and the banner name every tool ----------------------------------------------------------------------------
+async function disclosure(ctx, bannerTexts) {
+  const { rep, expect } = ctx;
+  const src = (await ctx.page('/js/fhw-track.js')).text;
+  const hosts = [...new Set([...src.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((m) => m[1].toLowerCase()))];
+  const known = (h) => expect.trackerTools.find((t) => h === t.host || h.endsWith('.' + t.host));
+  const unknown = hosts.filter((h) => !known(h));
+  rep.ok(unknown.length === 0, `js/fhw-track.js can load only tools that are listed in qa/expectations.json (${hosts.join(', ')})`, `not listed: ${unknown.join(', ')}. Name the new tool in the privacy policy and the banner (English and Telugu) first, then list it`);
+  const tools = [...new Map(hosts.map(known).filter(Boolean).map((t) => [t.tool, t])).values()];
+  for (const [label, p] of [['English', '/privacy-policy.html'], ['Telugu', '/te/privacy-policy.html']]) {
+    const r = await ctx.page(p);
+    const text = H.readable(r.text).map((x) => x.text).join(' ').toLowerCase();
+    const missing = tools.filter((t) => !t.names.every((n) => text.includes(n.toLowerCase()))).map((t) => t.tool);
+    rep.ok(r.status === 200 && missing.length === 0, `the ${label} privacy policy names every tool the script can load (${tools.map((t) => t.tool).join(', ')})`, `missing: ${missing.join(', ')}`);
+  }
+  for (const [label, text] of [['English', bannerTexts.en], ['Telugu', bannerTexts.te]]) {
+    const missing = tools.filter((t) => !t.names.every((n) => (text || '').toLowerCase().includes(n.toLowerCase()))).map((t) => t.tool);
+    rep.ok(!!text && missing.length === 0, `the ${label} cookie banner names every tool the script can load`, text ? `missing: ${missing.join(', ')}` : 'the banner did not show');
+  }
+  // The pay pop-up script loads Razorpay when someone presses Pay: the policy must name it too.
+  const co = (await ctx.page('/js/checkout.js')).text;
+  const payHosts = [...new Set([...co.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((m) => m[1].toLowerCase()))];
+  const payUnknown = payHosts.filter((h) => !expect.payTools.some((t) => h === t.host || h.endsWith('.' + t.host)) && !expect.linkOnlyHosts.includes(h));
+  rep.ok(payUnknown.length === 0, 'js/checkout.js loads only the payment tool that is listed (Razorpay)', `not listed: ${payUnknown.join(', ')}`);
+  const policy = H.readable((await ctx.page('/privacy-policy.html')).text).map((x) => x.text).join(' ').toLowerCase();
+  rep.ok(expect.payTools.every((t) => t.names.every((n) => policy.includes(n.toLowerCase()))), 'the privacy policy names the payment tool (Razorpay)');
+}
+
+// ---- entry points ---------------------------------------------------------------------------------------------------------------------
+function pagePaths(ctx, extra) {
+  return [...new Set(ctx.sitemapPaths.concat(extra))];
+}
+
+async function local(ctx, { full }) {
+  const { rep } = ctx;
+  if (!ctx.sitemap.length) await ctx.loadSitemap();
+  const pages = pagePaths(ctx, ['/index.html', '/te/index.html', '/404.html', '/te/404.html', '/owner']);
+  const states = full ? ['none', 'essential', 'accepted-old', 'accepted-stale', 'accepted'] : ['none', 'accepted'];
+  const res = await matrix(ctx, { states, pages, label: full ? 'all five states, every page' : 'no choice and OK, every page' });
+  if (full) {
+    rep.section('Consent: clicking the banner');
+    await clicks(ctx, [['/programme.html', 'y'], ['/programme.html', 'n'], ['/pcos.html', 'y'], ['/check-in.html', 'y'], ['/te/review.html', 'y'], ['/te/pcos.html', 'y'], ['/te/programme.html', 'n'], ['/', 'y']]);
+    rep.section('Consent: the privacy policy and the banner name every tool');
+    if (res) await disclosure(ctx, res.bannerTexts);
+  }
+}
+
+async function live(ctx) {
+  const { rep } = ctx;
+  if (!ctx.sitemap.length) await ctx.loadSitemap();
+  const pages = pagePaths(ctx, ['/404.html', '/te/404.html', '/owner']);
+  const res = await matrix(ctx, { states: ['none', 'essential'], pages, label: 'live site: no choice and "Essential only", every page' });
+  rep.section('Consent (live): the banner on the live site');
+  await clicks(ctx, [['/programme.html', 'n'], ['/te/review.html', 'n']]);
+  rep.section('Consent (live): the privacy policy and the banner name every tool');
+  if (res) await disclosure(ctx, res.bannerTexts);
+}
+
+module.exports = { local, live, nameOf };
