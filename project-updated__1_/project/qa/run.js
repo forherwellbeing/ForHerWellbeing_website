@@ -6,7 +6,7 @@
 //       The real website. READ-ONLY (GET requests only): safe to run any time, nothing is created or sent.
 //       --self-test KIND points the same checks at a local copy broken on purpose instead (the live site is not contacted).
 //
-//   node qa/run.js local [--self-test price|missing-page|consent|all] [--only a,b] [--modes year-end,founding]
+//   node qa/run.js local [--self-test price|missing-page|consent|booking|all] [--only a,b] [--modes year-end,founding]
 //       A throwaway copy of the site started from this checkout, with payments and email replaced by stand-ins.
 //       --self-test breaks a COPY of the site on purpose to prove the checks turn red; the checkout itself is never touched.
 //
@@ -71,6 +71,7 @@ async function liveSuite(args) {
       health: () => require('./checks/health')(ctx),
       security: () => require('./checks/security')(ctx),
       consent: () => require('./checks/consent').live(ctx),
+      booking: () => require('./checks/booking')(ctx), // after consent: it stands down when the host is refusing visits
     };
     for (const [name, fn] of Object.entries(checks)) await run(rep, name, fn, args.only);
   } finally {
@@ -104,6 +105,7 @@ async function localSuite(args) {
         telugu: () => require('./checks/telugu')(ctx),
         noprice: () => require('./checks/noprice')(ctx),
         health: () => require('./checks/health')(ctx),
+        booking: () => require('./checks/booking')(ctx),
         security: () => require('./checks/security')(ctx),
         drift: () => require('./checks/drift').once(ctx),
         money: () => require('./checks/money')(ctx),

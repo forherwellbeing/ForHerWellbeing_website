@@ -32,6 +32,10 @@ const fhwHeard = (() => {
     const open = nav.classList.toggle('open');
     menu.setAttribute('aria-expanded', open);
   });
+  // the Book button inside the phone menu opens the booking window: close the menu behind it
+  if (menu && nav) nav.addEventListener('click', (e) => {
+    if (e.target.closest && e.target.closest('[data-buy]')) { nav.classList.remove('open'); menu.setAttribute('aria-expanded', 'false'); }
+  });
 
   const vids = [...document.querySelectorAll('video[data-src]')];
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
