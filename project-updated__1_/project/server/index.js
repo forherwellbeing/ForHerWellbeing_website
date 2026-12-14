@@ -1687,6 +1687,14 @@ function funnelFor(days, people, acts) {
   f.replies = leads.replyStats(rows, from, now + 1, now, WORK);
   const book = (acts || actionRows()).filter((r) => r.kind === 'book' && r.atMs >= from);
   f.noTimeYet = book.filter((r) => !r.repliedMs).length;
+  // How many women were logged in this window by a person on the owner page and by the WavesFlo link (by the time she wrote). Counts only, so the
+  // scorecard never has to read the manual list, which holds names and numbers.
+  f.logged = { byHand: 0, byLink: 0 };
+  const man = readJson(MANUAL_FILE, []);
+  for (const x of Array.isArray(man) ? man : []) {
+    const t = x ? Date.parse(x.at || x.submittedAt) : NaN;
+    if (t >= from && t < now + 1) f.logged[x.via === 'wavesflo' ? 'byLink' : 'byHand']++;
+  }
   return f;
 }
 // Paid women whose consult, review or programme is not finished yet, and women served in the last three weeks who are in the review

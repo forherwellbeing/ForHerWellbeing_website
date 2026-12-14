@@ -163,6 +163,12 @@ const allData = () => fs.readdirSync(D).filter((f) => f.endsWith('.json')).map((
   ok(at(4).source === 'ads-meta' && at(4).adset === 'en-metro', 'a code is evidence: it wins over the source picked by hand', at(4));
   ok(at(5).adset === 'en-metro' && at(6).adset === '' && at(6).city === 'other' && at(7).adset === '' && at(7).city === 'abroad', 'an ad set is kept only for a paid ad; junk ad sets drop; any city text becomes one of ours', [at(5), at(6), at(7)]);
 
+  // the scorecard counts hand-logged and link-logged women without reading names: four came through the link, six were typed in on the owner page
+  const lgd = (await funnel()).logged;
+  ok(lgd && lgd.byLink === 4 && lgd.byHand === 6, 'the funnel says how many women were logged by hand and how many by the WavesFlo link (counts only)', lgd);
+  const win7 = (await get('/api/admin/summary', own())).j;
+  ok(win7 && win7.funnel && win7.funnel.d7 && win7.funnel.d7.logged && win7.funnel.d7.logged.byLink === 4, 'the same counts ride in /api/admin/summary for each window, which is what the Monday scorecard reads', win7 && win7.funnel && win7.funnel.d7 && win7.funnel.d7.logged);
+
   // ---------- 7. a paid link on the website joins the same tables ----------
   await post('/api/intake', { name: 'Web Paid', phone: '9876570001', ageBand: '25-34', city: 'Bangalore', concernText: 'PCOS', language: 'Telugu', consent: true, page: '/te/pcos.html', attr: { s: 'meta', m: 'paid', c: 'ad_2701_te-hyd-blr_ep04-te-s07', t: '', lp: '/te/pcos.html', gc: 0, fb: 0 } });
   await post('/api/intake', { name: 'Web Organic', phone: '9876570002', ageBand: '25-34', city: 'Pune', concernText: 'PCOS', language: 'English', consent: true, page: '/pcos.html', attr: { s: 'instagram', m: 'organic', c: 'ep04-en-s07', t: '', lp: '/pcos.html', gc: 0, fb: 0 } });

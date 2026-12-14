@@ -88,7 +88,7 @@ module.exports = async function leads(ctx) {
     const wa = await runScript('ctwa-check.js', {
       QA_BASE: ctwa.base, QA_DATA_DIR: ctwa.dataDir, QA_BASE_DEFAULT: plain.base, QA_ADMIN_KEY: secrets.adminKey, QA_WAVESFLO_SECRET: wfSecret,
     }, 180000);
-    absorbScript(rep, 'ctwa-check.js', wa, 65); // it reports 74 today (72 if this account can write into a read-only folder)
+    absorbScript(rep, 'ctwa-check.js', wa, 65); // it reports 76 today (74 if this account can write into a read-only folder)
     const blocked = sites.flatMap((s) => s.blockedCalls());
     if (blocked.length) rep.warn('a lead-to-client test site tried to reach outside addresses (blocked by the test stand-in)', short([...new Set(blocked)]));
   } finally {
