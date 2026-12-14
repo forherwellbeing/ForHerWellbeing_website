@@ -33,6 +33,8 @@
     '.co-field label small{font-weight:400;color:var(--ink-soft,#6B655C);}' +
     '.co-field input{width:100%;box-sizing:border-box;padding:12px 14px;border:1.5px solid #DED0C0;border-radius:12px;font:inherit;font-size:16px;background:#fff;}' +
     '.co-field input:focus{outline:2px solid var(--plum-mid,#6C3159);outline-offset:1px;border-color:transparent;}' +
+    '.co-field select{width:100%;box-sizing:border-box;padding:12px 14px;border:1.5px solid #DED0C0;border-radius:12px;font:inherit;font-size:16px;background:#fff;color:inherit;}' +
+    '.co-field select:focus{outline:2px solid var(--plum-mid,#6C3159);outline-offset:1px;border-color:transparent;}' +
     '.co-hint{font-size:.78rem;color:var(--ink-soft,#6B655C);margin:5px 0 0;}' +
     '.co-hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0;}' +
     '.co-pay{width:100%;text-align:center;margin-top:6px;min-height:52px;font-size:1.02rem;}' +
@@ -225,6 +227,21 @@
     document.body.style.overflow = '';
   }
 
+  // Optional "How did you hear about us?", only when the owner has switched it on (the server says so in /api/plans). Wording is on the page (#heardData).
+  function addHeard(d) {
+    if (!d || !d.heard || form.elements.heard) return;
+    var el = document.getElementById('heardData'), H = null;
+    try { H = el ? JSON.parse(el.textContent) : null; } catch (e) {}
+    if (!H || !H.opts) return;
+    var box = document.createElement('div'); box.className = 'co-field';
+    var lab = document.createElement('label'); lab.setAttribute('for', 'coHeard'); lab.textContent = H.q;
+    var sel = document.createElement('select'); sel.id = 'coHeard'; sel.name = 'heard';
+    var o0 = document.createElement('option'); o0.value = ''; o0.textContent = H.none; sel.appendChild(o0);
+    H.opts.forEach(function (x) { var o = document.createElement('option'); o.value = x[0]; o.textContent = x[1]; sel.appendChild(o); });
+    box.appendChild(lab); box.appendChild(sel);
+    form.insertBefore(box, form.querySelector('.co-hp'));
+  }
+
   function open(planId) {
     ensureDom();
     clearError();
@@ -248,6 +265,7 @@
       form.querySelector('.co-note').textContent = L.note || '';
       form.querySelector('.co-assure').textContent = L.assure || plan.assure || '';
       resetVerify();
+      addHeard(d);
       setBusy(false);
       if (!d.enabled) showError(t('Online payment is not switched on yet.'), true);
       else form.querySelector('#coName').focus();
@@ -307,14 +325,13 @@
     if (!phone) { showError(t('Please check your WhatsApp number. Outside India, add your country code.')); f.phone.focus(); return; }
     if (needOtp() && !verifyToken) { showError(t('Please verify your email address before paying.')); return; }
     var customer = { name: f.name.value.trim(), email: f.email.value.trim(), phone: phone };
-    var q = new URLSearchParams(location.search);
-    var utm = [q.get('utm_source'), q.get('utm_medium'), q.get('utm_campaign')].filter(Boolean).join(' / ');
+    var attr = window.fhwAttr ? window.fhwAttr() : {};
 
     setBusy(true, t('Starting payment...'));
     fetch('/api/orders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ planId: current.id, name: customer.name, email: customer.email, phone: customer.phone, verificationToken: verifyToken, website: f.website.value, lang: TE ? 'te' : 'en', page: location.pathname, utm: utm })
+      body: JSON.stringify({ planId: current.id, name: customer.name, email: customer.email, phone: customer.phone, verificationToken: verifyToken, website: f.website.value, lang: TE ? 'te' : 'en', page: location.pathname, attr: attr, heard: f.heard ? f.heard.value : '' })
     }).then(function (r) { return r.json(); }).then(function (order) {
       if (!order.ok) {
         if (/verify your email/i.test(order.error || '')) resetVerify();

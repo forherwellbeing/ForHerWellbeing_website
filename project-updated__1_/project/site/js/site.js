@@ -8,6 +8,24 @@ function fhwPhone(raw) {
   if ((s.startsWith('+') || s.startsWith('00') || d.length >= 11) && d.length >= 8 && d.length <= 15) return '+' + d;
   return null;
 }
+/* Where she came from. A link we tagged (utm_source, utm_medium, utm_campaign) or an ad click is kept in this browser tab only
+   (sessionStorage, no cookie) and goes to us only when she sends a form. We never read the referrer or her browsing history. */
+(function () {
+  try {
+    const q = new URLSearchParams(location.search), g = k => (q.get(k) || '').slice(0, 80);
+    const a = { s: g('utm_source'), m: g('utm_medium'), c: g('utm_campaign'), t: g('utm_content') || g('utm_term'), lp: location.pathname.slice(0, 120),
+      gc: (q.get('gclid') || q.get('gbraid') || q.get('wbraid')) ? 1 : 0, fb: q.get('fbclid') ? 1 : 0 };
+    if (a.s || a.m || a.c || a.gc || a.fb) sessionStorage.setItem('fhwAttr', JSON.stringify(a));
+  } catch (_) {}
+})();
+function fhwAttr() { try { return JSON.parse(sessionStorage.getItem('fhwAttr') || 'null') || {}; } catch (_) { return {}; } }
+/* "How did you hear about us?" is optional and off until the owner switches it on (server says so at /api/features). Wording is in #heardData. */
+const fhwHeard = (() => {
+  let p = null;
+  return () => p || (p = (document.getElementById('heardData')
+    ? fetch('/api/features').then(r => r.json()).then(d => (d && d.heard ? JSON.parse(document.getElementById('heardData').textContent) : null)).catch(() => null)
+    : Promise.resolve(null)));
+})();
 {
   const menu = document.querySelector('.menu'), nav = document.getElementById('nav');
   if (menu && nav) menu.addEventListener('click', () => {
@@ -58,6 +76,15 @@ function fhwPhone(raw) {
 <input name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
 <label class="chk"><input type="checkbox" name="consent"> <span>${esc(B.consent)} <a href="${esc(B.privacy)}">↗</a></span></label>
 <p class="err" role="alert" hidden>${esc(B.err)}</p><button class="btn" type="submit">${esc(B.go)}</button></form>`;
+      fhwHeard().then(H => {
+        const f = body.querySelector('form.botf');
+        if (!H || !f || f.heard) return;
+        const wrap = document.createElement('div');
+        wrap.innerHTML = `<label>${esc(H.q)}<select name="heard"><option value="">${esc(H.none)}</option>${H.opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select></label><label class="heardd" hidden>${esc(H.detail)}<input name="heardDetail" maxlength="80" autocomplete="off"></label>`;
+        const anchor = f.querySelector('.hp');
+        [...wrap.children].forEach(n => f.insertBefore(n, anchor));
+        f.heard.addEventListener('change', () => { f.querySelector('.heardd').hidden = !f.heard.value; });
+      });
       body.querySelector('form').addEventListener('submit', ev => {
         ev.preventDefault();
         const f = ev.target, phone = fhwPhone(f.phone.value);
@@ -65,10 +92,9 @@ function fhwPhone(raw) {
         if (f.website.value) return;
         me = { name: f.name.value.trim().slice(0, 80), phone, age: +f.age.value, city: f.city.value.trim().slice(0, 60), concern: +f.concern.value, lang: +f.lang.value };
         try { localStorage.setItem('fhwIntake', JSON.stringify(me)); } catch (_) {}
-        const q = new URLSearchParams(location.search);
         fetch('/api/intake', { method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ...me, ageBand: B.ages[me.age], concernText: B.concerns[me.concern], language: B.langs[me.lang], consent: true, page: location.pathname,
-            utm: { source: q.get('utm_source'), medium: q.get('utm_medium'), campaign: q.get('utm_campaign') } }) }).catch(() => {});
+            attr: fhwAttr(), heard: f.heard ? f.heard.value : '', heardDetail: f.heardDetail ? f.heardDetail.value.trim().slice(0, 80) : '' }) }).catch(() => {});
         if (window.fhwTrack) fhwTrack('Lead', { content_name: 'intake' }); // never send the health concern to ad platforms
         next();
       });
@@ -153,6 +179,14 @@ document.querySelectorAll('.tvframe').forEach(fr => {
       f.querySelector('.cprog b').textContent = i + 1; f.querySelector('.cbar i').style.width = ((i + 1) / n * 100) + '%';
       say(''); f.scrollIntoView({ block: 'start' });
     };
+    fhwHeard().then(H => {
+      if (!H || f.querySelector('[name=heard]')) return;
+      const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+      const box = document.createElement('div');
+      box.innerHTML = `<fieldset class="fq" data-kind="one"><legend>${esc(H.q)}</legend><div class="chips">${H.opts.map(([v, l]) => `<label class="chip"><input type="radio" name="heard" value="${esc(v)}"><span>${esc(l)}</span></label>`).join('')}</div></fieldset><label class="fq ftext"><span>${esc(H.detail)}</span><input name="heardDetail" type="text" maxlength="80" autocomplete="off"></label>`;
+      const last = steps[steps.length - 1];
+      [...box.children].forEach(n => last.appendChild(n));
+    });
     next.addEventListener('click', () => { if (i === 0 && !f.querySelector('[name=ageBand]:checked')) return say(f.dataset.eAge); i++; show(); });
     back.addEventListener('click', () => { i--; show(); });
     f.addEventListener('submit', ev => {
@@ -165,8 +199,7 @@ document.querySelectorAll('.tvframe').forEach(fr => {
       f.querySelectorAll('.ftext input').forEach(x => { if (x.value.trim()) d[x.name] = x.value.trim(); });
       if (!d.name || !fhwPhone(d.phone)) return say(f.dataset.eContact);
       if (!d.consentCare) return say(f.dataset.eConsent);
-      const q = new URLSearchParams(location.search);
-      d.utm = [q.get('utm_source'), q.get('utm_medium'), q.get('utm_campaign')].filter(Boolean).join(' / ');
+      d.attr = fhwAttr();
       send.disabled = true;
       fetch('/api/checkin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) }).then(r => r.json()).then(r => {
         if (!r.ok) throw new Error(r.error || '');

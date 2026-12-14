@@ -76,6 +76,23 @@ ol.steps li::before{position:absolute;left:2px;font-weight:700}
 ol.steps li.y::before{content:"\2713";color:var(--ok)}
 ol.steps li.n::before{content:"\2717";color:var(--bad)}
 ol.steps li.w::before{content:"\2026";color:var(--soft)}
+.chip.src{background:var(--plum-soft);color:var(--plum)}
+.chip.late{background:var(--badbg);color:var(--bad)}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table.funnel{width:100%;border-collapse:collapse;font-size:.84rem}
+table.funnel th{font-weight:600;color:var(--soft);font-size:.7rem;text-align:right;padding:4px 3px;vertical-align:bottom}
+table.funnel td{padding:7px 3px;text-align:right;border-top:1px solid var(--line);font-variant-numeric:tabular-nums;vertical-align:top}
+table.funnel th:first-child,table.funnel td:first-child{text-align:left;padding-left:0;width:36%}
+table.funnel small.rev{display:block;font-weight:400;color:var(--soft);font-size:.72rem}
+table.funnel tr.tot td{font-weight:700;color:var(--plum)}
+.srcline{margin:2px 0 6px}
+.prog{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}
+.stepbtn{min-height:38px;padding:0 11px;border-radius:10px;border:1px solid var(--line);background:#fff;font:inherit;font-size:.84rem;color:var(--ink);cursor:pointer}
+.stepbtn[aria-pressed=true]{background:var(--ok);border-color:var(--ok);color:#fff}
+.stepbtn.warn[aria-pressed=true]{background:var(--ochre);border-color:var(--ochre)}
+.stepbtn[disabled]{opacity:.55}
+.timebox{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 0}
+.timebox input{width:auto;flex:1 1 200px;min-height:40px}
 [hidden]{display:none!important}
 @media (min-width:560px){.tiles{grid-template-columns:repeat(6,1fr)}}
 </style>
@@ -109,6 +126,19 @@ ol.steps li.w::before{content:"\2026";color:var(--soft)}
       <div class="tiles" id="tiles"></div>
     </section>
 
+    <section class="card" id="s-funnel">
+      <h2>Where women come from</h2>
+      <p class="hint">Each woman is counted once, under the source she first came from. New = first time we heard from her in this window. Booked = a consult time was agreed. The first reply clock counts working hours only.</p>
+      <div class="tabs" id="ftabs">
+        <button type="button" data-f="d7" aria-pressed="true">7 days</button>
+        <button type="button" data-f="d30" aria-pressed="false">30 days</button>
+        <button type="button" data-f="all" aria-pressed="false">All time</button>
+      </div>
+      <div class="scroll"><table class="funnel" id="funnel"></table></div>
+      <div id="replyStats"></div>
+      <div id="heardBox"></div>
+    </section>
+
     <section class="card" id="s-unfinished">
       <h2>Did not finish paying <span class="n"></span></h2>
       <p class="hint">She started a booking and stopped. One kind message, then leave it with her. The WhatsApp button opens the chat with the message ready.</p>
@@ -116,7 +146,7 @@ ol.steps li.w::before{content:"\2026";color:var(--soft)}
     </section>
     <section class="card" id="s-questions">
       <h2>Questions <span class="n"></span></h2>
-      <p class="hint">From "Ask us" and the contact form, last 7 days.</p>
+      <p class="hint">From "Ask us", the contact form and women you logged by hand, last 7 days. Reply on WhatsApp, then tap Done: that stops her reply clock.</p>
       <ul class="rows"></ul>
     </section>
     <section class="card" id="s-checkins">
@@ -126,12 +156,40 @@ ol.steps li.w::before{content:"\2026";color:var(--soft)}
     </section>
     <section class="card" id="s-paid">
       <h2>Paid <span class="n"></span></h2>
-      <p class="hint">Tick "Done" when her review is sent or her call is booked.</p>
+      <p class="hint">New payments of the last 7 days. Send her the next steps on WhatsApp, then tick "Done". The steps after that (time agreed, consult held, review) are in "Clients in progress" below.</p>
+      <ul class="rows"></ul>
+    </section>
+    <section class="card" id="s-progress">
+      <h2>Clients in progress <span class="n"></span></h2>
+      <p class="hint">Paid consults, reviews and programmes until they are finished. Tap each step as it happens: it feeds the funnel, the reminder message and the review request. "Replied" starts her reply clock's end; a consult with a time shows a ready reminder.</p>
       <ul class="rows"></ul>
     </section>
     <section class="card" id="s-guides">
       <h2>Free guide downloads <span class="n"></span></h2>
       <ul class="rows"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Log a woman who wrote somewhere else</h2>
+      <p class="hint">For someone who messaged on WhatsApp, Instagram or LinkedIn, or came through a doctor or an event. Her name, number and where she came from are enough. Keep health details in the chat, not here.</p>
+      <form id="lead">
+        <label for="l-name">Her name</label>
+        <input id="l-name" autocomplete="off" required>
+        <label for="l-phone">Her WhatsApp number <small>(with the country code if she is outside India)</small></label>
+        <input id="l-phone" type="tel" inputmode="tel" autocomplete="off" required>
+        <label for="l-source">Where did she come from?</label>
+        <select id="l-source" required><option value="">Choose one</option></select>
+        <label for="l-detail">Which post, video, doctor or event? <small>(optional)</small></label>
+        <input id="l-detail" maxlength="80" autocomplete="off">
+        <label for="l-note">What did she ask? <small>(a few words, no health details)</small></label>
+        <input id="l-note" maxlength="200" autocomplete="off">
+        <label for="l-lang">Her language</label>
+        <select id="l-lang"><option value="">Not sure</option><option value="en">English</option><option value="te">Telugu</option></select>
+        <label for="l-at">When did she write? <small>(India time; leave empty for now)</small></label>
+        <input id="l-at" type="datetime-local">
+        <p style="margin:12px 0 0"><button class="btn" type="submit">Save</button></p>
+        <p class="msg" id="leadMsg" role="status"></p>
+      </form>
     </section>
 
     <section class="card">
@@ -175,7 +233,7 @@ ol.steps li.w::before{content:"\2026";color:var(--soft)}
 
     <section class="card">
       <h2>Emails customers get</h2>
-      <p class="hint">Read them as she would. The three timed notes stay off until you switch them on.</p>
+      <p class="hint">Read them as she would. The four timed notes stay off until you switch them on.</p>
       <div class="links">
         <a class="btn ghost small" target="_blank" rel="noopener" href="/api/admin/summary?as=email">Your morning summary</a>
         <a class="btn ghost small" target="_blank" rel="noopener" href="/api/admin/email-preview?kind=unfinished&amp;lang=en">Did not finish paying</a>
@@ -184,6 +242,8 @@ ol.steps li.w::before{content:"\2026";color:var(--soft)}
         <a class="btn ghost small" target="_blank" rel="noopener" href="/api/admin/email-preview?kind=care7&amp;lang=te">Same, Telugu</a>
         <a class="btn ghost small" target="_blank" rel="noopener" href="/api/admin/email-preview?kind=credit21&amp;lang=en">Credit reminder, day 21</a>
         <a class="btn ghost small" target="_blank" rel="noopener" href="/api/admin/email-preview?kind=credit21&amp;lang=te">Same, Telugu</a>
+        <a class="btn ghost small" target="_blank" rel="noopener" href="/api/admin/email-preview?kind=review3&amp;lang=en&amp;plan=consult">Review request, 3 days after</a>
+        <a class="btn ghost small" target="_blank" rel="noopener" href="/api/admin/email-preview?kind=review3&amp;lang=te&amp;plan=consult">Same, Telugu</a>
       </div>
     </section>
 
@@ -196,6 +256,8 @@ ol.steps li.w::before{content:"\2026";color:var(--soft)}
         <a class="btn ghost small" href="/api/admin/export/inquiries">Contact form</a>
         <a class="btn ghost small" href="/api/admin/export/checkins">Health check-ins</a>
         <a class="btn ghost small" href="/api/admin/export/leads">Free guide downloads</a>
+        <a class="btn ghost small" href="/api/admin/export/manual">Women you logged by hand</a>
+        <a class="btn ghost small" href="/api/admin/export/people">One row per woman, with source</a>
         <a class="btn ghost small" href="/api/admin/export/research">Research copy (no names)</a>
       </div>
     </section>
@@ -218,7 +280,7 @@ ol.steps li.w::before{content:"\2026";color:var(--soft)}
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  var data = null, range = 'today', loadedAt = 0, showDone = {};
+  var data = null, range = 'today', fwin = 'd7', loadedAt = 0, showDone = {};
 
   function api(path, body) {
     var opt = { credentials: 'same-origin', cache: 'no-store' };
@@ -270,6 +332,7 @@ ol.steps li.w::before{content:"\2026";color:var(--soft)}
     renderList('s-checkins', data.checkins, 'No check-ins in the last 7 days.');
     renderList('s-paid', data.paid, 'No payments in the last 7 days.');
     renderList('s-guides', data.guides, 'No downloads in the last 7 days.');
+    renderProgress(); renderFunnel(); fillSources();
     renderDates(); renderCheck();
   }
 
@@ -294,6 +357,12 @@ ol.steps li.w::before{content:"\2026";color:var(--soft)}
     if (h.payments && !h.webhook) items.push(['warn', "Razorpay's safety-net call is not set up.", 'If she closes the page right after paying, the site may not record it. Add the webhook in Razorpay and RAZORPAY_WEBHOOK_SECRET here.']);
     if (data.ownerKeyShort) items.push(['warn', 'Your owner key is short.', 'Use 20 or more characters, as this page shows customer details.']);
     if (h.preview) items.push(['warn', 'This is the preview address.', 'Its saved data is wiped on every update. Customers should only ever use forherwellbeing.com.']);
+    var w = data.waiting || [];
+    if (w.length) {
+      var past = w.filter(function (x) { return x.pastPromise; }).length;
+      var who = w.slice(0, 4).map(function (x) { return (x.name || 'No name') + ' (' + x.label.toLowerCase() + ')'; }).join(', ') + (w.length > 4 ? ' and ' + (w.length - 4) + ' more' : '');
+      items.push([past ? 'bad' : 'warn', w.length + (w.length === 1 ? ' woman has' : ' women have') + ' waited longer than our reply target' + (past ? ', ' + past + ' past one working day.' : '.'), who + '. Reply on WhatsApp, then tap Done on her row.']);
+    }
     box.textContent = '';
     items.forEach(function (x) {
       var n = el('div', 'note ' + x[0]); n.appendChild(el('b', '', x[1])); n.appendChild(document.createTextNode(x[2])); box.appendChild(n);
@@ -325,7 +394,9 @@ ol.steps li.w::before{content:"\2026";color:var(--soft)}
     if (what) li.appendChild(el('div', 'what', what));
     if (r.detail) li.appendChild(el('div', 'detail', r.detail));
     if (r.receipt === false) { var c = el('div'); c.appendChild(el('span', 'chip bad', 'Receipt email did not go')); li.appendChild(c); }
+    if (!r.done && r.overdue) { var lc = el('div'); lc.appendChild(el('span', 'chip late', r.breached ? 'Past one working day: please reply today' : 'Past our reply target')); li.appendChild(lc); }
     li.appendChild(el('div', 'meta', [when(r.at), r.language, r.from, r.phone, r.email].filter(Boolean).join(' · ')));
+    if (r.source) li.appendChild(el('div', 'meta srcline', 'Came from: ' + r.source));
     var acts = el('div', 'acts');
     if (r.wa && r.wa.indexOf('https://wa.me/') === 0) {
       var a = el('a', 'btn wa small', 'WhatsApp'); a.href = r.wa; a.target = '_blank'; a.rel = 'noopener'; acts.appendChild(a);
@@ -341,8 +412,132 @@ ol.steps li.w::before{content:"\2026";color:var(--soft)}
       }).catch(function () { d.disabled = false; });
     });
     acts.appendChild(d);
+    if (r.leadId) {
+      var rm = el('button', 'btn ghost small', 'Remove'); rm.type = 'button';
+      rm.addEventListener('click', function () {
+        if (!window.confirm('Remove ' + (r.name || 'this entry') + ' from the list? Use this only for a mistake.')) return;
+        api('/api/admin/lead/delete', { id: r.leadId }).then(function (res) { if (res.ok) load(); else if (res.status === 404) show(false); });
+      });
+      acts.appendChild(rm);
+    }
     li.appendChild(acts);
     return li;
+  }
+
+  // ---- clients in progress: tap each step as it happens ----
+  var STEP_KEY = { replied: 'repliedAt', booked: 'bookedAt', served: 'servedAt', noshow: 'noShowAt', reviewed: 'reviewedAt', testimonial: 'testimonialAt', noask: 'noAskAt' };
+  var SERVED = { consult: 'Consult held', 'root-plate-review': 'Review sent', 'root-cause-90': 'Programme finished' };
+  function whenIst(iso) { return new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); }
+  function mark(r, step, on, consultAt) {
+    var body = { orderId: r.orderId, step: step, on: on };
+    if (consultAt) body.consultAt = consultAt;
+    return api('/api/admin/mark', body).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (j) {
+        if (res.ok && j.ok) { load(); return; }
+        if (res.status === 404) { show(false); return; }
+        window.alert(j.error || 'Could not save that step.');
+        load();
+      });
+    }).catch(function () { window.alert('Could not reach the site.'); load(); });
+  }
+  function stepBtn(r, step, label, warn) {
+    var d = r.desk || {}, key = STEP_KEY[step], b = el('button', 'stepbtn' + (warn ? ' warn' : ''), label);
+    b.type = 'button'; b.setAttribute('aria-pressed', d[key] ? 'true' : 'false');
+    b.addEventListener('click', function () { b.disabled = true; mark(r, step, !d[key]); });
+    return b;
+  }
+  function timeBtn(r, host) {
+    var d = r.desk || {}, b = el('button', 'stepbtn', d.consultAt ? 'Time: ' + whenIst(d.consultAt) : 'Time agreed');
+    b.type = 'button'; b.setAttribute('aria-pressed', d.bookedAt ? 'true' : 'false');
+    b.addEventListener('click', function () {
+      if (d.bookedAt) { b.disabled = true; mark(r, 'booked', false); return; }
+      if (host.querySelector('.timebox')) return;
+      var box = el('div', 'timebox'), inp = el('input'), ok = el('button', 'btn small', 'Save the time');
+      inp.type = 'datetime-local'; inp.setAttribute('aria-label', 'Consult date and time, India time'); ok.type = 'button';
+      ok.addEventListener('click', function () { if (!inp.value) { inp.focus(); return; } ok.disabled = true; mark(r, 'booked', true, inp.value.slice(0, 16)); });
+      box.appendChild(inp); box.appendChild(ok); host.appendChild(box); inp.focus();
+    });
+    return b;
+  }
+  function progEl(r) {
+    var d = r.desk || {}, li = el('li');
+    var top = el('div', 'top'); top.appendChild(el('b', '', r.name || 'No name')); li.appendChild(top);
+    li.appendChild(el('div', 'what', r.what + (r.consultAt && !r.served ? ' · ' + whenIst(r.consultAt) : '')));
+    if (r.needsClose) { var c = el('div'); c.appendChild(el('span', 'chip late', 'The time has passed: was she seen?')); li.appendChild(c); }
+    li.appendChild(el('div', 'meta', ['Paid ' + when(r.paidAt), r.language, r.phone].filter(Boolean).join(' · ')));
+    if (r.source) li.appendChild(el('div', 'meta srcline', 'Came from: ' + r.source));
+    if (r.wa && r.wa.indexOf('https://wa.me/') === 0) {
+      var acts = el('div', 'acts'), a = el('a', 'btn wa small', r.wa.indexOf('?text=') > 0 ? 'Send the reminder' : 'WhatsApp');
+      a.href = r.wa; a.target = '_blank'; a.rel = 'noopener'; acts.appendChild(a); li.appendChild(acts);
+    }
+    var prog = el('div', 'prog');
+    if (!r.served) {
+      prog.appendChild(stepBtn(r, 'replied', 'Replied'));
+      if (r.planId === 'consult' || r.planId === 'root-cause-90') prog.appendChild(timeBtn(r, li));
+      prog.appendChild(stepBtn(r, 'served', SERVED[r.planId] || 'Served'));
+      if (r.planId === 'consult') prog.appendChild(stepBtn(r, 'noshow', 'No-show', true));
+      li.appendChild(prog);
+    } else {
+      var h = data.health || {}, msg;
+      if (d.noAskAt) msg = 'Not asking for a review.';
+      else if (r.reviewAskedAt) msg = 'Review request sent ' + when(r.reviewAskedAt) + '.';
+      else if (!h.timedEmails) msg = 'No review request will go: the timed emails are off.';
+      else if ((h.timedKinds || []).indexOf('review3') < 0) msg = 'No review request will go: review3 is not listed in AUTO_EMAILS_KINDS.';
+      else if (!h.reviewLink) msg = 'No review request will go: the Google review link is not set.';
+      else msg = 'Review request goes out about ' + whenIst(r.reviewDueAt) + '.';
+      li.appendChild(el('div', 'detail', msg));
+      prog.appendChild(stepBtn(r, 'served', SERVED[r.planId] || 'Served'));
+      prog.appendChild(stepBtn(r, 'reviewed', 'She left a review'));
+      prog.appendChild(stepBtn(r, 'testimonial', 'Said yes to a testimonial'));
+      prog.appendChild(stepBtn(r, 'noask', 'Do not ask for a review', true));
+      li.appendChild(prog);
+    }
+    return li;
+  }
+  function renderProgress() {
+    var sec = $('s-progress'), ul = sec.querySelector('ul'), rows = data.progress || [];
+    sec.querySelector('.n').textContent = String(rows.filter(function (r) { return !r.served; }).length);
+    ul.textContent = '';
+    var oe = sec.querySelector('.empty'); if (oe) oe.remove();
+    if (!rows.length) sec.appendChild(el('p', 'empty', 'Nobody in progress. A paid consult, review or programme appears here until you mark it finished.'));
+    rows.forEach(function (r) { ul.appendChild(progEl(r)); });
+  }
+
+  // ---- the funnel by source ----
+  function fmtMin(m) { return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : ''); }
+  function renderFunnel() {
+    var f = data.funnel && data.funnel[fwin], t = $('funnel'), box = $('replyStats'), hb = $('heardBox');
+    t.textContent = ''; box.textContent = ''; hb.textContent = '';
+    if (!f) return;
+    var head = t.createTHead().insertRow();
+    ['Source', 'New', 'Asked', 'Check-ins', 'Started', 'Booked', 'Paid'].forEach(function (h) { head.appendChild(el('th', '', h)); });
+    var body = t.createTBody();
+    function line(r, cls) {
+      var tr = body.insertRow(); if (cls) tr.className = cls;
+      var c0 = el('td', '', r.label);
+      if (r.revenue) c0.appendChild(el('small', 'rev', '₹' + (r.revenue / 100).toLocaleString('en-IN') + ' received'));
+      tr.appendChild(c0);
+      [r.fresh, r.question, r.checkin, r.started, r.booked, r.paid].forEach(function (v) { tr.appendChild(el('td', '', String(v))); });
+    }
+    if (!f.rows.length) { var tr0 = body.insertRow(), td0 = el('td', '', 'Nobody yet in this time.'); td0.colSpan = 7; tr0.appendChild(td0); }
+    else { f.rows.forEach(function (r) { line(r); }); line(f.total, 'tot'); }
+    var s = f.replies, tg = data.targets || {};
+    if (s && s.n) {
+      var bits = [s.n + (s.n === 1 ? ' woman wrote' : ' women wrote') + ' in this time.', s.replied + ' got a first reply' + (s.medianWorkMin != null ? ', typically after ' + fmtMin(s.medianWorkMin) + ' of working time' : '') + '.', s.onTime + ' of them within our ' + fmtMin(tg.replyMin || 120) + ' target.'];
+      if (s.waiting) bits.push(s.waiting + ' still waiting' + (s.overdue ? ', ' + s.overdue + ' past the target' : '') + '.');
+      if (s.brokenPromise) bits.push(s.brokenPromise + ' went past one working day.');
+      box.appendChild(el('p', 'hint', bits.join(' ')));
+    }
+    var tt = f.total || {};
+    if (tt.served || tt.noshow || tt.asked || tt.reviewed) box.appendChild(el('p', 'hint', 'Consults and reviews finished: ' + (tt.served || 0) + (tt.noshow ? ' (' + tt.noshow + ' did not come)' : '') + '. Review requests sent: ' + (tt.asked || 0) + '. Reviews left: ' + (tt.reviewed || 0) + '.' + (tt.testimonial ? ' Said yes to a testimonial: ' + tt.testimonial + '.' : '')));
+    if (f.noTimeYet) box.appendChild(el('p', 'hint', f.noTimeYet + (f.noTimeYet === 1 ? ' paid consult or programme has' : ' paid consults or programmes have') + ' no time agreed yet.'));
+    if (f.heard && f.heard.length) hb.appendChild(el('p', 'hint', 'What women told us (the question on the forms): ' + f.heard.map(function (x) { return x.label + ' ' + x.n; }).join(', ') + '.'));
+  }
+  var SOURCE_ORDER = ['whatsapp', 'instagram', 'linkedin', 'youtube', 'facebook', 'doctor', 'friend', 'event', 'search', 'maps', 'ai', 'email', 'ads-meta', 'ads-google', 'other'];
+  function fillSources() {
+    var sel = $('l-source');
+    if (!sel || sel.options.length > 1 || !data.channels) return;
+    SOURCE_ORDER.forEach(function (k) { if (data.channels[k]) { var o = document.createElement('option'); o.value = k; o.textContent = data.channels[k]; sel.appendChild(o); } });
   }
 
   var DATE_KEYS = ['masterclassEn', 'masterclassTe', 'batchStart', 'calendarUrl'];
@@ -377,13 +572,34 @@ ol.steps li.w::before{content:"\2026";color:var(--soft)}
       [h.unfinishedAlert ? 'y' : 'i', 'Alert when someone starts paying and stops', h.unfinishedAlert ? '' : 'Switched off (ABANDON_ALERT=off).'],
       [h.dailySummary ? 'y' : 'i', 'Morning summary email', h.dailySummary ? 'Sent once a morning, India time.' : 'Off. It needs NOTIFY_EMAIL and the data folder outside the app.'],
       [h.crm ? 'y' : 'i', 'CRM (Zoho) connected', h.crm ? '' : 'Optional. Add the Zoho keys to switch it on.'],
-      ['i', 'Timed customer emails: ' + (h.timedEmails ? 'on' : 'off'), h.timedEmails ? '' : 'Read the previews below, then set AUTO_EMAILS=on.'],
+      [h.staleAlert ? 'y' : 'i', 'Alert when a woman waits past the reply target', h.staleAlert ? 'Emailed to you, once for each woman. Needs the Done tick to know she was answered.' : 'Switched off (STALE_ALERT=off).'],
+      ['i', 'Timed customer emails: ' + (h.timedEmails ? ((h.timedKinds || []).length ? 'on (' + h.timedKinds.join(', ') + ')' : 'on, but no kinds are chosen, so none will go') : 'off'), h.timedEmails ? ((h.timedKinds || []).length ? 'Chosen with AUTO_EMAILS_KINDS. Each goes once, to the woman only if she wrote or paid.' : 'Name the ones to send in AUTO_EMAILS_KINDS, for example unfinished,care7,review3.') : 'Read the previews below and the decision page, then set AUTO_EMAILS=on and AUTO_EMAILS_KINDS.'],
+      ['i', 'Google review link for the review request: ' + (h.reviewLink ? 'set' : 'not set'), h.reviewLink ? '' : 'Add GBP_REVIEW_URL (the link from your Business Profile). Without it no review request is sent.'],
+      ['i', 'Question "How did you hear about us?" on the forms: ' + (h.heardQuestion ? 'on' : 'off'), h.heardQuestion ? '' : 'Off. Switch on with HEARD_QUESTION=on when you are happy with the wording.'],
       ['i', 'Automation links (WhatsApp tool and others): ' + (h.hooks || 0), ''],
       ['i', 'Prices showing: ' + (h.pricing === 'regular' || h.pricing === 'founding' ? 'founding (from 1 Jan)' : 'year-end') + (h.pages2027 ? '' : ' (the 1 January pages are missing)'), '']
     ];
     ul.textContent = '';
     rows.forEach(function (x) { var li = el('li', x[0], x[1]); if (x[2]) li.appendChild(el('small', '', x[2])); ul.appendChild(li); });
   }
+
+  $('ftabs').addEventListener('click', function (ev) {
+    var b = ev.target.closest('button'); if (!b) return;
+    fwin = b.getAttribute('data-f');
+    Array.prototype.forEach.call($('ftabs').children, function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+    renderFunnel();
+  });
+  $('lead').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var m = $('leadMsg');
+    var body = { name: $('l-name').value.trim(), phone: $('l-phone').value.trim(), source: $('l-source').value, detail: $('l-detail').value.trim(), note: $('l-note').value.trim(), language: $('l-lang').value, at: $('l-at').value ? $('l-at').value.slice(0, 16) : '' };
+    m.className = 'msg'; m.textContent = 'Saving...';
+    api('/api/admin/lead', body).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { r: r, j: j }; }); }).then(function (x) {
+      if (x.r.ok && x.j.ok) { m.className = 'msg ok'; m.textContent = 'Saved. She is in the Questions list and counted in the funnel.'; $('lead').reset(); load(); }
+      else if (x.r.status === 404) show(false);
+      else { m.className = 'msg bad'; m.textContent = x.j.error || 'Could not save.'; }
+    }).catch(function () { m.className = 'msg bad'; m.textContent = 'Could not reach the site.'; });
+  });
 
   // sign in and out
   $('signin').addEventListener('submit', function (ev) {

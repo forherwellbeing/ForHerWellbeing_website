@@ -86,6 +86,11 @@ async function addTags(leadId, names) {
   }
 }
 
+// Where she came from (14 Dec 2026): a line in the lead's Description or note, and a tag such as fhw-src-instagram,
+// so the CRM can list and email by source. The words are the closed list in leads.js (the same as the owner page).
+const srcText = (r) => (r && r.source ? `Source: ${r.source}${r.sourceDetail ? ' (' + r.sourceDetail + ')' : ''}\nHow she heard: ${r.heard || '-'}${r.heardDetail ? ' (' + r.heardDetail + ')' : ''}` : '');
+const srcTag = (r) => (r && r.source ? [`fhw-src-${r.source}`] : []);
+
 // Called after a contact form submission is saved.
 async function syncInquiry(inquiry) {
   if (!enabled) return;
@@ -94,11 +99,11 @@ async function syncInquiry(inquiry) {
     Email: inquiry.email,
     Phone: inquiry.phone,
     Lead_Source: 'Website',
-    Description: `Interest: ${inquiry.interest}\n\n${inquiry.message || '(no message)'}\n\nSubmitted: ${inquiry.submittedAt}`,
+    Description: `Interest: ${inquiry.interest}\n\n${inquiry.message || '(no message)'}\n\n${srcText(inquiry) ? srcText(inquiry) + '\n' : ''}Submitted: ${inquiry.submittedAt}`,
   });
   if (leadId) {
     await addNote(leadId, `Website inquiry: ${inquiry.interest}`, inquiry.message || '(no message)');
-    await addTags(leadId, ['fhw-contact']);
+    await addTags(leadId, ['fhw-contact', ...srcTag(inquiry)]);
   }
 }
 
@@ -121,9 +126,10 @@ async function syncPaidOrder(order, paymentId) {
         `Amount: INR ${amount}`,
         `Razorpay payment ID: ${paymentId}`,
         `Paid at: ${order.paidAt}`,
+        ...(srcText(order) ? [srcText(order)] : []),
       ].join('\n')
     );
-    await addTags(leadId, ['fhw-paid', `fhw-paid-${order.planId}`, order.lang === 'te' ? 'fhw-telugu' : 'fhw-english']);
+    await addTags(leadId, ['fhw-paid', `fhw-paid-${order.planId}`, order.lang === 'te' ? 'fhw-telugu' : 'fhw-english', ...srcTag(order)]);
   }
 }
 
@@ -135,18 +141,18 @@ async function syncIntake(it) {
     Phone: it.phone,
     City: it.city || undefined,
     Lead_Source: 'Website assistant',
-    Description: `Concern: ${it.concern}\nAge: ${it.ageBand}\nLanguage: ${it.language}\nPage: ${it.page}\nUTM: ${it.utm || '-'}\nSubmitted: ${it.submittedAt}`,
+    Description: `Concern: ${it.concern}\nAge: ${it.ageBand}\nLanguage: ${it.language}\nPage: ${it.page}\nUTM: ${it.utm || '-'}\n${srcText(it) ? srcText(it) + '\n' : ''}Submitted: ${it.submittedAt}`,
   }, ['Phone']);
   if (leadId) {
     await addNote(leadId, 'Website assistant intake', `${it.concern} | ${it.language} | ${it.page}`);
-    await addTags(leadId, ['fhw-ask', /telugu/i.test(it.language || '') ? 'fhw-telugu' : 'fhw-english']);
+    await addTags(leadId, ['fhw-ask', /telugu/i.test(it.language || '') ? 'fhw-telugu' : 'fhw-english', ...srcTag(it)]);
   }
 }
 
 // Called after the health check-in form (match on phone). The answers go into the lead's Description and a Note.
 async function syncCheckin(rec) {
   if (!enabled) return;
-  const skip = new Set(['id', 'studyId', 'name', 'phone', 'email', 'city', 'consentCare', 'page', 'utm', 'policy']);
+  const skip = new Set(['id', 'studyId', 'name', 'phone', 'email', 'city', 'consentCare', 'page', 'utm', 'policy', 'attr', 'heard', 'heardDetail', 'source', 'sourceHow', 'sourceDetail']);
   const lines = Object.entries(rec).filter(([k, v]) => !skip.has(k) && v !== '' && v != null && !(Array.isArray(v) && !v.length))
     .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`);
   const leadId = await upsertLead({
@@ -156,11 +162,11 @@ async function syncCheckin(rec) {
     City: rec.city || undefined,
     Country: rec.country || undefined,
     Lead_Source: 'Website check-in',
-    Description: `Concerns: ${(rec.concerns || []).join(', ') || '-'}\nAge: ${rec.ageBand}\nLanguage: ${rec.language || '-'}\nResearch consent: ${rec.consentResearch ? 'yes' : 'no'}\nPage: ${rec.page || '-'}\nUTM: ${rec.utm || '-'}`,
+    Description: `Concerns: ${(rec.concerns || []).join(', ') || '-'}\nAge: ${rec.ageBand}\nLanguage: ${rec.language || '-'}\nResearch consent: ${rec.consentResearch ? 'yes' : 'no'}\nPage: ${rec.page || '-'}\nUTM: ${rec.utm || '-'}${srcText(rec) ? '\n' + srcText(rec) : ''}`,
   }, ['Phone']);
   if (leadId) {
     await addNote(leadId, 'Health check-in answers', lines.join('\n'));
-    await addTags(leadId, ['fhw-checkin', /telugu/i.test(rec.language || '') ? 'fhw-telugu' : 'fhw-english']);
+    await addTags(leadId, ['fhw-checkin', /telugu/i.test(rec.language || '') ? 'fhw-telugu' : 'fhw-english', ...srcTag(rec)]);
   }
 }
 
@@ -168,8 +174,30 @@ async function syncCheckin(rec) {
 async function syncAbandonedCheckout(order) {
   if (!enabled) return;
   const leadId = await upsertLead({ ...splitName(order.name), Email: order.email, Phone: order.phone, Lead_Source: 'Website' });
-  if (leadId) await addNote(leadId, `Started booking, did not pay: ${order.planName}`, `Started: ${order.createdAt}\nAmount: INR ${(order.amount / 100).toLocaleString('en-IN')}\nLanguage: ${order.lang === 'te' ? 'Telugu' : 'English'}\nPage: ${order.page || '-'}`);
-  if (leadId) await addTags(leadId, ['fhw-unfinished-booking']);
+  if (leadId) await addNote(leadId, `Started booking, did not pay: ${order.planName}`, `Started: ${order.createdAt}\nAmount: INR ${(order.amount / 100).toLocaleString('en-IN')}\nLanguage: ${order.lang === 'te' ? 'Telugu' : 'English'}\nPage: ${order.page || '-'}${srcText(order) ? '\n' + srcText(order) : ''}`);
+  if (leadId) await addTags(leadId, ['fhw-unfinished-booking', ...srcTag(order)]);
 }
 
-module.exports = { syncInquiry, syncPaidOrder, syncIntake, enabled, syncCheckin, syncAbandonedCheckout };
+// Called when the team marks a step on a paid order on the owner page (consult time agreed, served, reviewed, testimonial OK):
+// the lead gets one journey tag, so a CRM sequence or the daily call list can start from it.
+async function syncStage(order, tagName) {
+  if (!enabled) return;
+  const leadId = await upsertLead({ ...splitName(order.name), Email: order.email, Phone: order.phone });
+  if (leadId) await addTags(leadId, [tagName]);
+}
+
+// Called when the team logs a woman who wrote on WhatsApp, Instagram or LinkedIn, or came through a doctor (match on phone).
+async function syncManualLead(lead) {
+  if (!enabled) return;
+  const leadId = await upsertLead({
+    ...splitName(lead.name),
+    Phone: lead.phone,
+    Description: `Logged by hand\nSource: ${lead.source}${lead.sourceDetail ? ' (' + lead.sourceDetail + ')' : ''}\nLanguage: ${lead.language || '-'}\nFirst wrote: ${lead.at}`,
+  }, ['Phone']);
+  if (leadId) {
+    await addNote(leadId, 'Logged by hand', `${lead.note || '(no note)'}\nSource: ${lead.source}${lead.sourceDetail ? ' (' + lead.sourceDetail + ')' : ''}`);
+    await addTags(leadId, ['fhw-manual', ...srcTag(lead), lead.language === 'Telugu' ? 'fhw-telugu' : 'fhw-english']);
+  }
+}
+
+module.exports = { syncInquiry, syncPaidOrder, syncIntake, enabled, syncCheckin, syncAbandonedCheckout, syncStage, syncManualLead };

@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const zoho = require('./zoho');
+const leads = require('./leads'); // where each woman came from, reply times, the funnel (pure logic, see leads.js)
 
 const app = express();
 
@@ -199,6 +200,7 @@ async function sendNotificationEmail(inquiry) {
     'Message:',
     inquiry.message || '(no message provided)',
     '',
+    `Source: ${sourceLine(inquiry)}`,
     `Submitted: ${inquiry.submittedAt}`,
   ].join('\n');
 
@@ -237,12 +239,27 @@ function emit(event, d) {
     event, at: new Date().toISOString(), name: d.name || '', firstName: String(d.name || '').trim().split(/\s+/)[0] || '',
     phone: d.phone || '', email: d.email || '', language: d.lang === 'te' || /telugu/i.test(d.language || '') ? 'te' : 'en',
     plan: d.planId || '', planName: d.planName || '', amount: d.amount ? d.amount / 100 : null, page: d.page || '', utm: d.utm || '', topic: d.topic || '',
+    source: d.source || '', heard: d.heard || '',
   });
   for (const url of HOOKS) {
     fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-fhw-secret': process.env.AUTOMATION_SECRET || '' }, body })
       .then((r) => { if (!r.ok) console.warn('[hook]', event, r.status); })
       .catch((e) => console.warn('[hook]', event, e.message));
   }
+}
+
+// One plain line about where she came from, for an owner email or the owner page:
+// "Instagram (link: bio / link-in-bio)", "Doctor or clinic (she said: Dr Rao)", "Direct or unknown".
+function sourceLine(rec) {
+  const s = leads.sourceOf(rec || {});
+  const how = { link: 'link', self: 'she said', click: 'click id', manual: 'logged by hand' }[s.how] || '';
+  const said = rec && rec.heard && rec.heard !== s.source ? `; she also said: ${leads.CHANNELS[rec.heard] || rec.heard}${rec.heardDetail ? ' (' + rec.heardDetail + ')' : ''}` : '';
+  return (leads.CHANNELS[s.source] || s.source) + (how ? ` (${how}${s.detail ? ': ' + s.detail : ''})` : '') + said;
+}
+// The saved fields that say where a form came from: what the browser carried plus the one source we work out from it.
+function sourceFields(body) {
+  const sa = leads.cleanAttr(body), src = leads.resolveSource(sa);
+  return { utm: sa.utm, attr: sa.attr, heard: sa.heard, heardDetail: sa.heardDetail, source: src.source, sourceHow: src.how, sourceDetail: src.detail };
 }
 
 // --- API ---------------------------------------------------------------
@@ -465,6 +482,7 @@ app.post('/api/contact', async (req, res) => {
       interest: interest ? String(interest).trim() : 'Not sure yet',
       message: message ? String(message).trim() : '',
       emailVerified: true,
+      ...sourceFields(req.body),
       consentAt: new Date().toISOString(),
       submittedAt: new Date().toISOString(),
     };
@@ -520,6 +538,7 @@ app.post('/api/lead', async (req, res) => {
       email: String(email).trim().slice(0, 200),
       phone: phone ? String(phone).trim().slice(0, 40) : '',
       guide: g.name,
+      ...sourceFields(req.body),
       consentAt: new Date().toISOString(),
       submittedAt: new Date().toISOString(),
     };
@@ -530,12 +549,12 @@ app.post('/api/lead', async (req, res) => {
     const link = site + g.path;
     Promise.all([
       process.env.NOTIFY_EMAIL ? sendEmail({ to: process.env.NOTIFY_EMAIL, subject: `Guide download: ${lead.name}`, replyTo: lead.email,
-        text: `Name: ${lead.name}\nEmail: ${lead.email}\nWhatsApp: ${lead.phone || '-'}\nGuide: ${lead.guide}\nTime: ${lead.submittedAt}` }) : null,
+        text: `Name: ${lead.name}\nEmail: ${lead.email}\nWhatsApp: ${lead.phone || '-'}\nGuide: ${lead.guide}\nSource: ${sourceLine(lead)}\nTime: ${lead.submittedAt}` }) : null,
       sendEmail({ to: lead.email, subject: `Your ${g.name} from For Her Wellbeing`,
         text: `Hi ${lead.name},\n\nThank you for your interest. Here is your guide:\n${link}\n(PDF: ${link}pcos-starter-guide.pdf)\n\nIf you would like help applying it, message us on WhatsApp at +91 8008383699 or book a 45-minute call: ${site}/contact.html\n\nFor Her Wellbeing\nNutrition and lifestyle coaching. Not a substitute for medical diagnosis or treatment.` }),
     ]).catch((e) => console.warn('[lead] email failed:', e.message));
     emit('lead.guide', lead);
-    zoho.syncInquiry({ name: lead.name, email: lead.email, phone: lead.phone, interest: 'Free guide: ' + lead.guide, message: '', submittedAt: lead.submittedAt })
+    zoho.syncInquiry({ name: lead.name, email: lead.email, phone: lead.phone, interest: 'Free guide: ' + lead.guide, message: '', submittedAt: lead.submittedAt, source: lead.source, sourceDetail: lead.sourceDetail, heard: lead.heard, heardDetail: lead.heardDetail })
       .catch((e) => console.warn('[zoho] Lead sync failed:', e.message));
     return res.json({ ok: true, url: g.path });
   } catch (err) {
@@ -548,15 +567,8 @@ app.post('/api/lead', async (req, res) => {
 // Details first (the site asks before giving any guidance). Health concern is stored here and in
 // Zoho only, never sent to ad platforms. Kept 12 months (see privacy policy).
 // Indian mobiles may be typed bare (98xxxxxxxx). Numbers from abroad need their country code (+44..., 0044..., 1415...).
-function normalisePhone(raw) {
-  const s = String(raw || '').trim();
-  let d = s.replace(/\D/g, '');
-  if (/^[6-9]\d{9}$/.test(d)) return '+91' + d;
-  if (/^(91|0)[6-9]\d{9}$/.test(d)) return '+91' + d.slice(-10);
-  if (s.startsWith('00')) d = d.slice(2);
-  if ((s.startsWith('+') || s.startsWith('00') || d.length >= 11) && d.length >= 8 && d.length <= 15) return '+' + d;
-  return null;
-}
+// The rule itself lives in leads.js (the same function), so the owner desk joins records on exactly the numbers the forms save.
+const normalisePhone = leads.normalisePhone;
 const INTAKE_FILE = path.join(DATA_DIR, 'intake.json');
 if (!fs.existsSync(INTAKE_FILE)) fs.writeFileSync(INTAKE_FILE, '[]', 'utf-8');
 const clip = (v, n) => (v == null ? '' : String(v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n));
@@ -579,12 +591,11 @@ app.post('/api/intake', (req, res) => {
     const name = clip(b.name, 80);
     if (!name || !phone) return res.status(400).json({ ok: false, error: 'Please add your name and WhatsApp number. Outside India, include your country code.' });
     if (b.consent !== true) return res.status(400).json({ ok: false, error: 'Please tick the consent box.' });
-    const u = b.utm && typeof b.utm === 'object' ? b.utm : {};
     const it = {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
       name, phone,
       ageBand: clip(b.ageBand, 40), city: clip(b.city, 60), concern: clip(b.concernText, 80), language: clip(b.language, 20),
-      page: clip(b.page, 120), utm: [u.source, u.medium, u.campaign].filter(Boolean).map((x) => clip(x, 60)).join(' / '),
+      page: clip(b.page, 120), ...sourceFields(b),
       consentAt: new Date().toISOString(), submittedAt: new Date().toISOString(),
     };
     const all = readJson(INTAKE_FILE, []);
@@ -592,7 +603,7 @@ app.post('/api/intake', (req, res) => {
     writeJson(INTAKE_FILE, all);
     if (process.env.NOTIFY_EMAIL) {
       sendEmail({ to: process.env.NOTIFY_EMAIL, subject: `Website assistant: ${it.name} (${it.concern})`,
-        text: `Name: ${it.name}\nWhatsApp: ${it.phone}\nAge: ${it.ageBand}\nCity: ${it.city || '-'}\nConcern: ${it.concern}\nLanguage: ${it.language}\nPage: ${it.page}\nUTM: ${it.utm || '-'}\nTime: ${it.submittedAt}\n\nReply on WhatsApp: https://wa.me/${phone.slice(1)}` })
+        text: `Name: ${it.name}\nWhatsApp: ${it.phone}\nAge: ${it.ageBand}\nCity: ${it.city || '-'}\nConcern: ${it.concern}\nLanguage: ${it.language}\nPage: ${it.page}\nUTM: ${it.utm || '-'}\nSource: ${sourceLine(it)}\nTime: ${it.submittedAt}\n\nReply on WhatsApp: https://wa.me/${phone.slice(1)}` })
         .catch((e) => console.warn('[intake] email failed:', e.message));
     }
     emit('lead.ask', { ...it, topic: it.concern });
@@ -647,7 +658,7 @@ app.post('/api/checkin', (req, res) => {
       name, phone, email: EMAIL_PATTERN.test(String(b.email || '')) ? clip(b.email, 200) : '',
       city: clip(b.city, 60), goal: clip(b.goal, 300), ...answers,
       consentCare: true, consentResearch: research, consentAt: now, policy: DATA_POLICY_VERSION,
-      page: clip(b.page, 120), utm: clip(b.utm, 160), submittedAt: now,
+      page: clip(b.page, 120), ...sourceFields(b), submittedAt: now,
     };
     const all = readJson(CHECKIN_FILE, []);
     all.push(rec);
@@ -659,7 +670,7 @@ app.post('/api/checkin', (req, res) => {
     }
     if (process.env.NOTIFY_EMAIL) {
       sendEmail({ to: process.env.NOTIFY_EMAIL, subject: `Health check-in: ${rec.name}`,
-        text: `Name: ${rec.name}\nWhatsApp: ${rec.phone}\nAge: ${rec.ageBand}\nConcerns: ${(rec.concerns || []).join(', ') || '-'}\nLanguage: ${rec.language || '-'}\nResearch consent: ${research ? 'yes' : 'no'}\n\nFull answers are in the CRM lead (or the owner export). Reply on WhatsApp: https://wa.me/${rec.phone.slice(1)}` })
+        text: `Name: ${rec.name}\nWhatsApp: ${rec.phone}\nAge: ${rec.ageBand}\nConcerns: ${(rec.concerns || []).join(', ') || '-'}\nLanguage: ${rec.language || '-'}\nResearch consent: ${research ? 'yes' : 'no'}\nSource: ${sourceLine(rec)}\n\nFull answers are in the CRM lead (or the owner export). Reply on WhatsApp: https://wa.me/${rec.phone.slice(1)}` })
         .catch((e) => console.warn('[checkin] email failed:', e.message));
     }
     emit('lead.checkin', { ...rec, topic: (rec.concerns || [])[0] || '' });
@@ -726,13 +737,15 @@ app.post('/api/admin/logout', (req, res) => {
 });
 const EXPORTS = { checkins: () => CHECKIN_FILE, research: () => RESEARCH_FILE, intake: () => INTAKE_FILE, inquiries: () => INQUIRIES_FILE, leads: () => LEADS_FILE, orders: () => ORDERS_FILE };
 const csvCell = (v) => {
-  const t = Array.isArray(v) ? v.join('; ') : v == null ? '' : String(v);
-  return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? '"' + (/^[=+\-@]/.test(t) ? "'" : '') + t.replace(/"/g, '""') + '"' : t;
+  let t = Array.isArray(v) ? v.join('; ') : v && typeof v === 'object' ? JSON.stringify(v) : v == null ? '' : String(v);
+  const risky = /^[=+\-@\t\r]/.test(t); // a spreadsheet would read this as a formula
+  if (risky) t = "'" + t;
+  return /[",\r\n]/.test(t) || risky ? '"' + t.replace(/"/g, '""') + '"' : t;
 };
 // CSV download of any saved list, ready to import into a CRM or open in a spreadsheet.
 app.get('/api/admin/export/:name', (req, res) => {
-  if (!isAdmin(req) || !Object.hasOwn(EXPORTS, req.params.name)) return res.status(404).send('Not found');
-  const rows = readJson(EXPORTS[req.params.name](), []);
+  if (!isAdmin(req) || !(Object.hasOwn(EXPORTS, req.params.name) || req.params.name === 'people')) return res.status(404).send('Not found');
+  const rows = req.params.name === 'people' ? peopleRows() : readJson(EXPORTS[req.params.name](), []);
   const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))];
   const csv = [cols.join(','), ...rows.map((r) => cols.map((c) => csvCell(r[c])).join(','))].join('\n');
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -750,7 +763,7 @@ app.post('/api/admin/erase', (req, res) => {
   const hit = (r) => (phone && r.phone === phone) || (email && normalizeEmail(r.email) === email);
   const removed = {};
   const studyIds = readJson(CHECKIN_FILE, []).filter(hit).map((r) => r.studyId).filter(Boolean);
-  for (const [name, file] of [['checkins', CHECKIN_FILE], ['intake', INTAKE_FILE], ['inquiries', INQUIRIES_FILE], ['leads', LEADS_FILE]]) {
+  for (const [name, file] of [['checkins', CHECKIN_FILE], ['intake', INTAKE_FILE], ['inquiries', INQUIRIES_FILE], ['leads', LEADS_FILE], ['manual', MANUAL_FILE]]) {
     const rows = readJson(file, []);
     const keep = rows.filter((r) => !hit(r));
     removed[name] = rows.length - keep.length;
@@ -1039,6 +1052,7 @@ async function markOrderPaid(orderId, paymentId, paidAmount) {
             `WhatsApp: https://wa.me/${String(order.phone).replace(/\D/g, '')}`,
             `Language: ${order.lang === 'te' ? 'Telugu' : 'English'}`,
             `Page: ${order.page || '-'}   UTM: ${order.utm || '-'}`,
+            `Source: ${sourceLine(order)}`,
             `Paid at: ${order.paidAt}`,
           ].join('\n'),
         })
@@ -1118,6 +1132,7 @@ async function alertAbandoned() {
         `Email: ${o.email}`,
         `Language: ${o.lang === 'te' ? 'Telugu' : 'English'}`,
         `Page: ${o.page || '-'}   UTM: ${o.utm || '-'}`,
+        `Source: ${sourceLine(o)}`,
         `Attempts: ${o.tries}`,
         '',
         'One tap to message her (the text is ready; edit it if you like):',
@@ -1140,13 +1155,26 @@ async function alertAbandoned() {
 }
 setInterval(() => alertAbandoned().catch((e) => console.warn('[abandoned] Check failed:', e.message)), 5 * 60 * 1000).unref();
 // --- Timed emails to customers (OFF until AUTO_EMAILS=on) -------------------------------------------
-// Three short notes, each sent once, each written to help first and never to push:
-//   unfinished : 3 hours after a booking she did not finish (the owner gets her own alert at 30 minutes)
+// Four short notes, each sent once, each written to help first and never to push:
+//   unfinished : 3 hours after a booking she did not finish (the owner gets her own alert at 30 minutes; skipped if the team already ticked her Done)
 //   care7      : 7 days after a paid Root Plate Review ("how are the three changes going?")
 //   credit21   : 21 days after a paid review or consult, only if she has not gone further (credit ends at 30 days)
+//   review3    : 3 days after the team marked her as served (see REVIEW_URL below): one request for an honest Google review, nothing else
 // Telugu is DRAFT until Deepthi reviews it. SITE_URL must be the live site address.
-const AUTO_EMAILS = /‌(on|1|true|yes)$/i.test(process.env.AUTO_EMAILS || '');
+// 14 Dec 2026: this pattern used to begin with an invisible character (U+200C), so AUTO_EMAILS=on never matched and the timed emails could not be switched on.
+const AUTO_EMAILS = /^(on|1|true|yes)$/i.test(String(process.env.AUTO_EMAILS || '').trim());
 const SITE_URL = (process.env.SITE_URL || 'https://www.forherwellbeing.com').replace(/\/+$/, '');
+// Which timed emails AUTO_EMAILS=on may send. Unset means NONE: the owner names the ones to send, for example AUTO_EMAILS_KINDS=unfinished,care7,review3
+// (which holds the day-21 credit reminder). The switch only started to work on 14 Dec 2026, so an AUTO_EMAILS=on that may already sit in the live settings must not start emails by itself.
+const AUTO_KINDS = (() => {
+  const all = ['unfinished', 'care7', 'review3', 'credit21'];
+  return String(process.env.AUTO_EMAILS_KINDS || '').toLowerCase().split(/[\s,]+/).filter((k) => all.includes(k));
+})();
+// The review request (14 Dec 2026): ONE note, 3 days (REVIEW_ASK_DAYS) after the team marks a woman as served on the owner page.
+// It needs AUTO_EMAILS=on and GBP_REVIEW_URL (the Google Business Profile review link, https only); with either missing it is never sent.
+// It is never sent to a woman nobody marked as served, never twice, and never to someone the team marked "do not ask".
+const REVIEW_URL = (() => { const u = String(process.env.GBP_REVIEW_URL || '').trim(); return /^https:\/\/[^\s"'<>\\]{8,300}$/.test(u) ? u : ''; })();
+const REVIEW_AFTER_DAYS = Number(process.env.REVIEW_ASK_DAYS) > 0 ? Number(process.env.REVIEW_ASK_DAYS) : 3;
 function careEmail(kind, o) {
   const te = o.lang === 'te';
   const first = String(o.name || '').trim().split(/\s+/)[0] || '';
@@ -1156,6 +1184,13 @@ function careEmail(kind, o) {
   const resume = `${SITE_URL}/${te ? 'te/' : ''}${page}?buy=${o.planId}`;
   const until = new Date(Date.parse(o.paidAt || o.createdAt) + 30 * DAY_MS).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
   const sign = te ? ['', 'డాక్టర్ రాగ దీప్తి team', 'For Her Wellbeing'] : ['', "Dr Raga Deepthi's team", 'For Her Wellbeing'];
+  const thanks = ({
+    consult: ['Thank you for the time you spent with Dr Raga Deepthi.', 'డాక్టర్ రాగ దీప్తితో మీరు గడిపిన సమయానికి thank you.'],
+    'root-plate-review': ['Thank you for trusting us with your Root Plate Review.', 'మీ Root Plate Review కోసం మమ్మల్ని నమ్మినందుకు thank you.'],
+    masterclass: ['Thank you for joining the PCOS masterclass.', 'PCOS masterclass లో join అయినందుకు thank you.'],
+    'root-cause-90': ['Thank you for the 90 days you gave to The Root Cause 90.', 'The Root Cause 90 కోసం మీరు ఇచ్చిన 90 రోజులకు thank you.'],
+  }[o.planId] || ['Thank you for working with us.', 'మాతో పని చేసినందుకు thank you.'])[te ? 1 : 0];
+  const review = REVIEW_URL || 'https://g.page/r/YOUR-REVIEW-LINK/review'; // only a sample until GBP_REVIEW_URL is set; the real send needs the real link
   const T = {
     unfinished: te
       ? [`${first}, మీ booking ఇంకా open గానే ఉంది`, [`Hi ${first},`, '', `మీరు \"${plan}\" booking start చేశారు, కానీ complete అవ్వలేదు. ఇలా జరగడం common: మధ్యలో ఏదో పని వచ్చి ఉండొచ్చు, payment page సరిగ్గా work అవ్వకపోయి ఉండొచ్చు, లేదా ఇంకొంచెం ఆలోచించాలనిపించి ఉండొచ్చు.`, '', `ఇంకా కావాలనుకుంటే, ఇక్కడ continue చేయొచ్చు: ${resume}`, `ముందు ఏదైనా అడగాలనుకుంటే, ఈ email కి reply ఇవ్వండి లేదా WhatsApp లో message చేయండి: ${wa}`, '', `ఇప్పుడు కుదరకపోతే ఏం పర్వాలేదు. Free 7 రోజుల Root Plate ఎప్పుడైనా start చేయొచ్చు: ${wa}?text=ROOT`, '', 'Take care,', ...sign.slice(1), '', 'మీరు booking start చేశారు కాబట్టే ఈ ఒక్క message. మళ్లీ మళ్లీ రాయం.']]
@@ -1163,29 +1198,55 @@ function careEmail(kind, o) {
     care7: te
       ? [`${first}, మూడు changes ఎలా వెళ్తున్నాయి?`, [`Hi ${first},`, '', 'మీ Root Plate Review తీసుకుని ఒక వారం అయింది. ఆ మూడు changes ఎలా వెళ్తున్నాయి?', '', 'ఏదైనా ఒకటి మీ daily routine లో fit అవ్వడం కష్టంగా ఉంటే, ఏది అని చెప్పండి. చిన్న adjustments common, మేం help చేస్తాం. ఈ email కి reply ఇవ్వండి లేదా WhatsApp లో message చేయండి.', '', 'మీ review ఇంకా మీకు అందకపోతే, వెంటనే చెప్పండి. ఈరోజే చూస్తాం.', 'Doctor దగ్గరికి వెళ్తుంటే, review లో ఉన్న ప్రశ్నలు తీసుకెళ్లండి.', ...sign]]
       : [`How are the three changes going, ${first}?`, [`Hi ${first},`, '', 'It has been a week since your Root Plate Review. How are the three changes going?', '', 'If one of them is hard to fit into your day, tell us which one. Small adjustments are normal and we are glad to help: reply here or message us on WhatsApp.', '', 'If your review has not reached you yet, tell us right away and we will sort it out today.', "If you have a doctor's visit coming up, take the questions from your review with you.", ...sign]],
+    review3: te
+      ? [`${first}, ఎలా జరిగిందో share చేస్తారా?`, [`Hi ${first},`, '', `${thanks} ఇది మీకు useful గా అనిపించిందని ఆశిస్తున్నాం.`, '', 'రెండు నిమిషాలు ఉంటే, ఇది ఎలా ఉందో ఇతరులకు చెప్తారా? ఒకప్పుడు మీరు ఉన్న పరిస్థితిలోనే ఇప్పుడు ఉన్న ఇంకొకరికి, మమ్మల్ని contact చేయాలో వద్దో నిర్ణయించుకోవడానికి Google review help చేస్తుంది. మీకు ఎలా అనిపించినా, నిజాయితీగా రాసిన review చాలా useful.', '', `Review రాయండి: ${review}`, '', 'మీకు ఇష్టమైతేనే: మీ feedback లో ఒక line మా website లో share చేయొచ్చా? మీ first name మాత్రమే వాడతాం. "yes" అని ఈ email కి reply ఇవ్వండి. వాడే ముందు ఆ exact మాటలు మీకు చూపిస్తాం. ఎప్పుడైనా మనసు మార్చుకోవచ్చు.', '', 'ఇవి ఏవీ చేయాల్సిన అవసరం లేదు. ఏదైనా ఇంకా బాగుండొచ్చు అనిపిస్తే, ఇక్కడే reply ఇచ్చి చెప్పండి. ప్రతి reply మేం చదువుతాం.', '', 'Take care,', ...sign.slice(1), '', 'ఇటీవల మీతో పని చేశాం కాబట్టే ఈ ఒక్క note. దీని గురించి మళ్లీ రాయం.']]
+      : [`Would you share how it went, ${first}?`, [`Hi ${first},`, '', `${thanks} We hope it was useful.`, '', 'If you have two minutes, would you tell other women what it was like? A Google review helps the next woman who is where you were decide whether to reach out. An honest one is the most useful kind, whatever you thought.', '', `Leave a review: ${review}`, '', 'Only if you would like to: we may also share a line of your feedback on our website, with your first name only. Reply "yes" to this email and we will show you the exact words before anything is used. You can change your mind at any time.', '', 'You do not have to do either. If something could have been better, reply here and tell us. We read every reply.', '', 'Take care,', ...sign.slice(1), '', 'You are getting this one note because we recently worked with you. We will not write again about this.']],
     credit21: te
       ? ['మీ credit గురించి చిన్న reminder', [`Hi ${first},`, '', `ఎలాంటి pressure లేదు, చిన్న reminder మాత్రమే. "${plan}" కోసం మీరు కట్టిన ${formatINR(o.amount)}, ${until} వరకు consult లేదా The Root Cause 90కి adjust అవుతుంది.`, '', 'ఇప్పుడున్నది మీకు సరిపోతుంటే, ఏమీ చేయాల్సిన పని లేదు. ఇంకా ముందుకు వెళ్లాలనుకుంటే, reply ఇవ్వండి లేదా WhatsApp లో message చేయండి. Options detail గా చెప్తాం.', ...sign]]
       : ['A small reminder about your credit', [`Hi ${first},`, '', `No pressure, just a reminder. What you paid for "${plan}" (${formatINR(o.amount)}) counts towards a consult or The Root Cause 90 until ${until}.`, '', 'If you are happy where you are, you do not need to do anything. If you would like to go further, reply here or message us on WhatsApp and we will explain the options.', ...sign]],
   }[kind];
   return { subject: T[0], text: T[1].join('\n') };
 }
+let timedBusy = false; // a run still going when the next tick comes must not start a second one (no email twice)
 async function runTimedEmails() {
+  if (timedBusy) return;
+  timedBusy = true;
+  try { await runTimedEmailsOnce(); } finally { timedBusy = false; }
+}
+async function runTimedEmailsOnce() {
   if (!AUTO_EMAILS) return;
   const orders = readOrders();
   const now = Date.now();
   const unfinished = new Set(abandonedCheckouts(2 * DAY_MS).map((x) => x.id));
+  const ticks = readJson(STATE_FILE, {}).done || {};
   const due = [];
   for (const o of orders) {
     if (!o.email || o.test) continue;
     const sent = o.auto || {};
-    if (o.status === 'created' && unfinished.has(o.id) && !sent.unfinished && now - Date.parse(o.createdAt) >= 3 * 60 * 60 * 1000) due.push(['unfinished', o]);
+    // If the team already followed her up and ticked her Done on the owner page, the automatic note is not needed.
+    if (o.status === 'created' && unfinished.has(o.id) && !sent.unfinished && !ticks[rowId('unfinished', o.phone || o.email || o.name, o.createdAt)] && now - Date.parse(o.createdAt) >= 3 * 60 * 60 * 1000) due.push(['unfinished', o]);
     if (o.status !== 'paid' || !o.paidAt) continue;
     const age = now - Date.parse(o.paidAt);
+    const desk = o.desk || {};
+    if (REVIEW_URL && desk.servedAt && !desk.noAskAt && !desk.reviewedAt && !sent.review3) {
+      const since = now - Date.parse(desk.servedAt);
+      // One woman may have more than one order. "Do not ask" or "she left a review" on any of them stops the request, and so does a request in the last 90 days.
+      const sameWoman = (p) => p.id !== o.id && ((o.phone && p.phone === o.phone) || (o.email && p.email && String(p.email).toLowerCase() === String(o.email).toLowerCase()));
+      const held = orders.some((p) => sameWoman(p) && ((p.desk && (p.desk.noAskAt || p.desk.reviewedAt)) || (p.auto && p.auto.review3 && now - Date.parse(p.auto.review3) < 90 * DAY_MS)));
+      if (since >= REVIEW_AFTER_DAYS * DAY_MS && since < (REVIEW_AFTER_DAYS + 7) * DAY_MS && !held) due.push(['review3', o]);
+    }
     if (o.planId === 'root-plate-review' && !sent.care7 && age >= 7 * DAY_MS && age < 10 * DAY_MS) due.push(['care7', o]);
     const wentFurther = orders.some((p) => p.status === 'paid' && p.phone === o.phone && p.amount > o.amount && Date.parse(p.paidAt) > Date.parse(o.paidAt));
     if (['root-plate-review', 'consult'].includes(o.planId) && !sent.credit21 && !wentFurther && age >= 21 * DAY_MS && age < 24 * DAY_MS) due.push(['credit21', o]);
   }
+  const askedNow = new Set(); // one review request per woman per run, even if two of her orders are due
   for (const [kind, o] of due) {
+    if (!AUTO_KINDS.includes(kind)) continue;
+    if (kind === 'review3') {
+      const keys = [o.phone && 'p:' + o.phone, o.email && 'e:' + String(o.email).toLowerCase()].filter(Boolean);
+      if (keys.some((k) => askedNow.has(k))) continue;
+      keys.forEach((k) => askedNow.add(k));
+    }
     const mail = await sendEmail({ to: o.email, replyTo: process.env.NOTIFY_EMAIL, ...careEmail(kind, o) });
     if (!mail.sent) { console.warn('[auto-email]', kind, mail.reason); continue; }
     const all = readOrders();
@@ -1193,12 +1254,13 @@ async function runTimedEmails() {
     if (x) { x.auto = { ...(x.auto || {}), [kind]: new Date().toISOString() }; writeOrders(all); }
   }
 }
-setInterval(() => runTimedEmails().catch((e) => console.warn('[auto-email] failed:', e.message)), 10 * 60 * 1000).unref();
-// Read any of the three notes before switching them on: /api/admin/email-preview?kind=care7&lang=te (admin key).
+setInterval(() => runTimedEmails().catch((e) => console.warn('[auto-email] failed:', e.message)), (Number(process.env.TIMED_TICK_SEC) > 0 ? Number(process.env.TIMED_TICK_SEC) : 600) * 1000).unref(); // TIMED_TICK_SEC only speeds up the local test
+// Read any of the four notes before switching them on: /api/admin/email-preview?kind=care7&lang=te (admin key).
 app.get('/api/admin/email-preview', (req, res) => {
   if (!isAdmin(req)) return res.status(404).send('Not found');
-  const kind = ['unfinished', 'care7', 'credit21'].includes(req.query.kind) ? req.query.kind : 'unfinished';
-  const sample = { name: 'Priya Rao', lang: req.query.lang === 'te' ? 'te' : 'en', planId: 'root-plate-review', planName: PLANS['root-plate-review'].name, amount: 49900, createdAt: new Date().toISOString(), paidAt: new Date().toISOString() };
+  const kind = ['unfinished', 'care7', 'credit21', 'review3'].includes(req.query.kind) ? req.query.kind : 'unfinished';
+  const planId = Object.hasOwn(PLANS, req.query.plan) ? req.query.plan : 'root-plate-review';
+  const sample = { name: 'Priya Rao', lang: req.query.lang === 'te' ? 'te' : 'en', planId, planName: PLANS[planId].name, amount: 49900, createdAt: new Date().toISOString(), paidAt: new Date().toISOString() };
   const m = careEmail(kind, sample);
   res.type('text/plain; charset=utf-8').send(`Subject: ${m.subject}\n\n${m.text}`);
 });
@@ -1214,7 +1276,7 @@ app.get('/api/admin/abandoned', (req, res) => {
 app.get('/api/plans', (req, res) => {
   const beforeRise = Date.now() < PRICE_RISE_AT;
   const plans = Object.entries(PLANS).map(([id, p]) => ({ id, ...p, ...(beforeRise && RISE_AMOUNTS[id] ? { regular: RISE_AMOUNTS[id] } : {}), ...(PLANS_TE[id] ? { te: PLANS_TE[id] } : {}) }));
-  res.json({ ok: true, enabled: paymentsEnabled, emailOtp: REQUIRE_EMAIL_OTP, plans });
+  res.json({ ok: true, enabled: paymentsEnabled, emailOtp: REQUIRE_EMAIL_OTP, heard: HEARD_ON, plans });
 });
 
 // Step 1: create a Razorpay order for a plan
@@ -1230,7 +1292,7 @@ app.post('/api/orders', async (req, res) => {
       return res.status(429).json({ ok: false, error: 'Too many attempts. Please try again in a minute.' });
     }
 
-    const { planId, name, email, phone, verificationToken, website, lang, page, utm } = req.body || {};
+    const { planId, name, email, phone, verificationToken, website, lang, page } = req.body || {};
     if (website) return res.status(400).json({ ok: false, error: 'Could not start the payment. Please try again.' }); // honeypot
     const ownerTest = planId === 'owner-test' && isAdmin(req); // the Rs 1 check on the /owner page
     const plan = ownerTest ? OWNER_TEST_PLAN : typeof planId === 'string' && Object.hasOwn(PLANS, planId) ? PLANS[planId] : null;
@@ -1285,13 +1347,13 @@ app.post('/api/orders', async (req, res) => {
       emailVerified,
       lang: lang === 'te' ? 'te' : 'en',
       page: clip(page, 120),
-      utm: clip(utm, 160),
+      ...sourceFields(req.body),
       status: 'created',
       createdAt: new Date().toISOString(),
       ...(ownerTest ? { test: true } : {}),
     });
     writeOrders(orders);
-    if (!ownerTest) emit('checkout.started', { ...customer, planId, planName: plan.name, amount, lang, page, utm });
+    if (!ownerTest) emit('checkout.started', { ...customer, planId, planName: plan.name, amount, lang, page, utm: orders[orders.length - 1].utm, source: orders[orders.length - 1].source, heard: orders[orders.length - 1].heard });
 
     return res.json({
       ok: true,
@@ -1377,7 +1439,7 @@ function healthNow() {
   return {
     ok: true, payments: paymentsEnabled, webhook: Boolean(RAZORPAY_WEBHOOK_SECRET), email: Boolean(RESEND_API_KEY),
     emailFromSet: RESEND_FROM !== 'onboarding@resend.dev', notify: Boolean(process.env.NOTIFY_EMAIL), dataOutsideApp: !DATA_INSIDE_APP,
-    emailOtp: REQUIRE_EMAIL_OTP, unfinishedAlert: ABANDON_ON, timedEmails: AUTO_EMAILS, hooks: HOOKS.length, scheduleGuard: true, pricing: afterRise() ? 'founding' : 'year-end', pages2027: fs.existsSync(SITE_2027_DIR), crm: Boolean(zoho.enabled),
+    emailOtp: REQUIRE_EMAIL_OTP, unfinishedAlert: ABANDON_ON, timedEmails: AUTO_EMAILS, timedKinds: AUTO_EMAILS ? AUTO_KINDS : [], staleAlert: STALE_ON, heardQuestion: HEARD_ON, reviewLink: Boolean(REVIEW_URL), hooks: HOOKS.length, scheduleGuard: true, pricing: afterRise() ? 'founding' : 'year-end', pages2027: fs.existsSync(SITE_2027_DIR), crm: Boolean(zoho.enabled),
     emailFailures24h: mailFails.filter((t) => Date.now() - t < 24 * 60 * 60 * 1000).length, dailySummary: SUMMARY_ON && Boolean(process.env.NOTIFY_EMAIL) && !DATA_INSIDE_APP, ownerKey: Boolean(process.env.ADMIN_KEY), preview: Boolean(process.env.RENDER),
   };
 }
@@ -1400,14 +1462,15 @@ const rowId = (kind, who, at) => `${kind}:${crypto.createHash('sha1').update(`${
 function ownerSummary() {
   const now = Date.now();
   const today = istDay(now), yday = istDay(now - DAY_MS), weekAgo = now - 7 * DAY_MS;
-  const intake = readJson(INTAKE_FILE, []), checkins = readJson(CHECKIN_FILE, []), inquiries = readJson(INQUIRIES_FILE, []), leads = readJson(LEADS_FILE, []);
+  const intake = readJson(INTAKE_FILE, []), checkins = readJson(CHECKIN_FILE, []), inquiries = readJson(INQUIRIES_FILE, []), guideLeads = readJson(LEADS_FILE, []);
   const orders = readOrders().filter((o) => !o.test);
   const paid = orders.filter((o) => o.status === 'paid' && o.paidAt);
   const ticks = readJson(STATE_FILE, {}).done || {};
+  const acts = actionRows(), actById = new Map(acts.map((r) => [r.id, r])), people = peopleNow(), manual = readJson(MANUAL_FILE, []);
   const count = (pred) => ({
     questions: intake.filter((x) => pred(x.submittedAt)).length + inquiries.filter((x) => pred(x.submittedAt)).length,
     checkins: checkins.filter((x) => pred(x.submittedAt)).length,
-    guides: leads.filter((x) => pred(x.submittedAt)).length,
+    guides: guideLeads.filter((x) => pred(x.submittedAt)).length,
     started: orders.filter((x) => pred(x.createdAt)).length,
     paid: paid.filter((x) => pred(x.paidAt)).length,
     revenue: paid.filter((x) => pred(x.paidAt)).reduce((sum, x) => sum + x.amount, 0),
@@ -1415,7 +1478,7 @@ function ownerSummary() {
   const wa = (phone) => { const d = String(phone || '').replace(/\D/g, ''); return d.length < 10 ? '' : `https://wa.me/${d.length === 10 ? '91' + d : d}`; };
   const lang = (x) => (x === 'te' || /telugu/i.test(x || '') ? 'Telugu' : 'English');
   const recent = (rows, max) => rows.filter((x) => Date.parse(x.at) > weekAgo).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, max);
-  const row = (kind, x) => { const id = rowId(kind, x.phone || x.email || x.name, x.at); return { id, done: Boolean(ticks[id]), wa: wa(x.phone), ...x }; };
+  const row = (kind, x) => { const id = rowId(kind, x.phone || x.email || x.name, x.at); const a = actById.get(id); return { id, done: Boolean(ticks[id]), wa: wa(x.phone), ...x, ...(a ? rowFields(a, now) : {}) }; };
   return {
     at: new Date(now).toISOString(),
     today: count((t) => Boolean(t) && istDay(t) === today),
@@ -1425,10 +1488,16 @@ function ownerSummary() {
     questions: recent([
       ...intake.map((x) => ({ at: x.submittedAt, name: x.name, phone: x.phone, what: x.concern || '', detail: [x.ageBand, x.city].filter(Boolean).join(', '), language: lang(x.language), from: 'Ask us' })),
       ...inquiries.map((x) => ({ at: x.submittedAt, name: x.name, phone: x.phone, email: x.email, what: x.interest || '', detail: clip(x.message, 400), language: '', from: 'Contact form' })),
+      ...manual.map((x) => ({ at: x.at, name: x.name, phone: x.phone, what: x.note || '', detail: x.sourceDetail || '', language: x.language || '', from: 'Logged by hand', leadId: x.id })),
     ], 30).map((x) => row('question', x)),
     checkins: recent(checkins.map((x) => ({ at: x.submittedAt, name: x.name, phone: x.phone, what: (x.concerns || []).join(', '), detail: [x.ageBand, x.city || x.country, x.goal].filter(Boolean).join(' · '), language: lang(x.language) })), 30).map((x) => row('checkin', x)),
-    guides: recent(leads.map((x) => ({ at: x.submittedAt, name: x.name, phone: x.phone, email: x.email, what: x.guide || 'Free guide', detail: '', language: '' })), 30).map((x) => row('guide', x)),
-    paid: recent(paid.map((o) => ({ at: o.paidAt, name: o.name, phone: o.phone, email: o.email, what: o.planName, amount: formatINR(o.amount), language: lang(o.lang), receipt: o.mail ? Boolean(o.mail.customer) : null, paymentId: o.paymentId })), 50).map((x) => row('paid', x)),
+    guides: recent(guideLeads.map((x) => ({ at: x.submittedAt, name: x.name, phone: x.phone, email: x.email, what: x.guide || 'Free guide', detail: '', language: '' })), 30).map((x) => row('guide', x)),
+    paid: recent(paid.map((o) => ({ at: o.paidAt, name: o.name, phone: o.phone, email: o.email, what: o.planName, amount: formatINR(o.amount), language: lang(o.lang), receipt: o.mail ? Boolean(o.mail.customer) : null, paymentId: o.paymentId, orderId: o.id, planId: o.planId, desk: o.desk || {} })), 50).map((x) => row('paid', x)),
+    waiting: waitingNow(acts, now),
+    funnel: { d7: funnelFor(7, people, acts), d30: funnelFor(30, people, acts), all: funnelFor(Infinity, people, acts) },
+    progress: inProgress(now),
+    targets: { replyMin: TARGETS.reply, unfinishedMin: TARGETS.unfinished, paidMin: TARGETS.paid, bookMin: TARGETS.book, promiseMin: TARGETS.breach, hours: `${WORK.start}-${WORK.end}`, days: WORK.days },
+    channels: leads.CHANNELS,
     health: healthNow(),
     settings: readSettings(),
     showing: upcoming(),
@@ -1451,12 +1520,15 @@ function summaryEmail(sum) {
       'Started a booking and did not pay (the link opens WhatsApp with a kind message ready):',
       ...lines(open),
       '',
+      ...((sum.waiting || []).length ? ['Waiting longer than our reply target (tap Done on the owner page after you reply):', ...sum.waiting.slice(0, 8).map((x) => `- ${x.name}: ${x.label}, ${fmtWork(x.waitedWorkMin)} of working time${x.wa ? '\n  ' + x.wa : ''}`), ''] : []),
       'New questions since yesterday morning:',
       ...lines(sum.questions.filter((q) => Date.parse(q.at) > dayAgo)),
       '',
       'Paid since yesterday morning:',
       ...lines(sum.paid.filter((q) => Date.parse(q.at) > dayAgo)),
       ...(noReceipt.length ? ['', 'CHECK: the receipt email did not go to these customers. Please message them:', ...lines(noReceipt)] : []),
+      ...((sum.progress || []).filter((c) => c.consultAt && !c.served).length ? ['', 'Consults with a time (reminder messages are ready on the owner page):', ...sum.progress.filter((c) => c.consultAt && !c.served).slice(0, 8).map((c) => `- ${when(c.consultAt)}: ${c.name} (${c.what})${c.needsClose ? ' - done? tap Consult held or No-show' : ''}`)] : []),
+      ...(((sum.funnel || {}).d7 || { rows: [] }).rows.filter((r) => r.fresh).length ? ['', 'Where new women came from, last 7 days: ' + sum.funnel.d7.rows.filter((r) => r.fresh).map((r) => `${r.label} ${r.fresh}`).join(', ') + '.'] : []),
       '',
       `Everything in one place: ${SITE_URL}/owner`,
       `Site check: payments ${h.payments ? 'on' : 'OFF'}, email ${h.email && h.emailFromSet ? 'on' : 'NEEDS SETTING UP'}, CRM ${h.crm ? 'on' : 'off'}${h.emailFailures24h ? `, ${h.emailFailures24h} emails failed in the last day` : ''}.`,
@@ -1513,6 +1585,264 @@ app.get('/api/admin/order/:id', (req, res) => {
   if (!o) return res.status(404).json({ ok: false });
   return res.json({ ok: true, status: o.status, paidAt: o.paidAt || null, webhookAt: o.webhookAt || null, mail: o.mail || null, test: Boolean(o.test) });
 });
+
+// --- Lead to client (14 Dec 2026) ----------------------------------------------------------------------------
+// One record per woman with her source, how fast she got a first human reply, and how far she went (website-build/LEAD-TO-CLIENT.md).
+// The logic is in leads.js; this part reads the saved lists and serves the owner page. Reply times count working hours only (India time).
+// "Replied" means the team ticked her row Done on the owner page (or marked the step on a paid row): the site cannot see WhatsApp.
+const WORK = leads.workConfig(process.env), TARGETS = leads.targets(process.env);
+const STALE_ON = !/^(off|0|false|no)$/i.test(process.env.STALE_ALERT || ''); // owner-only email; STALE_ALERT=off stops it
+const HEARD_ON = /^(on|1|true|yes)$/i.test(String(process.env.HEARD_QUESTION || '').trim()); // OFF until switched on: the "How did you hear about us?" question on the forms
+const MANUAL_FILE = path.join(DATA_DIR, 'manual-leads.json'); // women who wrote on WhatsApp, Instagram, LinkedIn or came by a doctor, logged on the owner page
+if (!fs.existsSync(MANUAL_FILE)) fs.writeFileSync(MANUAL_FILE, '[]', 'utf-8');
+EXPORTS.manual = () => MANUAL_FILE;
+function pruneManual() {
+  const all = readJson(MANUAL_FILE, []);
+  const cut = Date.now() - 365 * DAY_MS;
+  const keep = all.filter((x) => !x.at || Date.parse(x.at) > cut);
+  if (keep.length !== all.length) writeJson(MANUAL_FILE, keep);
+}
+pruneManual();
+setInterval(pruneManual, DAY_MS).unref();
+
+const waUrl = (phone) => { const d = String(phone || '').replace(/\D/g, ''); return d.length < 10 ? '' : `https://wa.me/${d.length === 10 ? '91' + d : d}`; };
+const REPLY_KINDS = ['question', 'checkin', 'unfinished', 'paid'];
+const KIND_LABEL = { question: 'Question', checkin: 'Health check-in', unfinished: 'Booking not finished', paid: 'Paid, no reply yet', book: 'Paid, no time agreed yet' };
+const NEEDS_TIME = ['consult', 'root-cause-90']; // a paid consult or programme needs a time for the call
+const firstOf = (...ts) => { const v = ts.filter(Boolean).map((t) => Date.parse(t)).filter(Number.isFinite); return v.length ? Math.min(...v) : 0; };
+
+// Every row somebody should answer, with when the clock started, when the reply is due, and when (if ever) it happened.
+// Row ids are the ones the owner page uses for its Done tick, so a tick is the reply.
+function actionRows() {
+  const ticks = readJson(STATE_FILE, {}).done || {};
+  const rows = [];
+  const add = (kind, rec, atIso, startMs, extra) => {
+    const atMs = Date.parse(atIso);
+    if (!Number.isFinite(atMs)) return;
+    const id = rowId(kind, rec.phone || rec.email || rec.name, atIso);
+    const start = startMs || atMs;
+    const { due, breach } = leads.dueFor(kind === 'book' ? 'paid' : kind, start, WORK, TARGETS);
+    const s = leads.sourceOf(rec);
+    rows.push({ id, kind, atMs, startMs: start, due: kind === 'guide' ? 0 : kind === 'book' ? leads.addWorkMs(start, TARGETS.book * 60000, WORK) : due, breach: kind === 'book' ? null : breach, repliedMs: 0,
+      source: s.source, sourceText: sourceLine(rec), name: rec.name || '', phone: rec.phone || '', email: rec.email || '', ...(extra || {}) });
+    return rows[rows.length - 1];
+  };
+  const tick = (id) => (ticks[id] ? Date.parse(ticks[id]) : 0);
+  for (const x of readJson(INTAKE_FILE, [])) { const r = add('question', x, x.submittedAt, 0, { what: x.concern || '', from: 'Ask us' }); if (r) r.repliedMs = tick(r.id); }
+  for (const x of readJson(INQUIRIES_FILE, [])) { const r = add('question', x, x.submittedAt, 0, { what: x.interest || '', from: 'Contact form' }); if (r) r.repliedMs = tick(r.id); }
+  for (const x of readJson(MANUAL_FILE, [])) { const r = add('question', x, x.at, 0, { what: x.note || '', from: 'Logged by hand' }); if (r) r.repliedMs = tick(r.id); }
+  for (const x of readJson(CHECKIN_FILE, [])) { const r = add('checkin', x, x.submittedAt, 0, { what: (x.concerns || []).join(', ') }); if (r) r.repliedMs = tick(r.id); }
+  for (const x of readJson(LEADS_FILE, [])) add('guide', x, x.submittedAt, 0, { what: x.guide || 'Free guide' });
+  for (const o of abandonedCheckouts(400 * DAY_MS)) { const r = add('unfinished', o, o.createdAt, Date.parse(o.createdAt) + ABANDON_AFTER_MS, { what: o.planName, link: followUpLink(o), orderId: o.id }); if (r) r.repliedMs = tick(r.id); }
+  for (const o of readOrders()) {
+    if (o.test || o.status !== 'paid' || !o.paidAt) continue;
+    const d = o.desk || {};
+    const r = add('paid', o, o.paidAt, 0, { what: o.planName, orderId: o.id });
+    if (r) r.repliedMs = firstOf(r.id && ticks[r.id], d.repliedAt, d.bookedAt, d.servedAt, d.noShowAt);
+    if (NEEDS_TIME.includes(o.planId)) {
+      const b = add('book', o, o.paidAt, 0, { what: o.planName, orderId: o.id });
+      if (b) b.repliedMs = firstOf(d.bookedAt, d.servedAt, d.noShowAt); // only a time agreed (or the consult held or missed) stops this clock; a tick on the payment row means "next steps sent"
+    }
+  }
+  return rows;
+}
+const rowFields = (a, now) => ({
+  sourceKey: a.source, source: a.sourceText,
+  ...(a.due ? { due: new Date(a.due).toISOString(), overdue: !a.repliedMs && now > a.due, breached: Boolean(a.breach) && (a.repliedMs ? a.repliedMs > a.breach : now > a.breach) } : {}),
+});
+// Who is waiting past the target right now (only the last 14 days, so old unticked rows do not shout).
+function waitingNow(acts, now) {
+  return acts.filter((r) => r.due && !r.repliedMs && now > r.due && r.atMs > now - 14 * DAY_MS)
+    .sort((a, b) => a.due - b.due)
+    .map((r) => ({ id: r.id, kind: r.kind, label: KIND_LABEL[r.kind], name: r.name, what: r.what || '', source: r.sourceText, wa: r.link || waUrl(r.phone), waitedWorkMin: Math.round(leads.workMsBetween(r.startMs, now, WORK) / 60000), targetMin: Math.round((r.kind === 'unfinished' ? TARGETS.unfinished : r.kind === 'book' ? TARGETS.book : r.kind === 'paid' ? TARGETS.paid : TARGETS.reply)), pastPromise: Boolean(r.breach) && now > r.breach }));
+}
+function peopleNow() {
+  return leads.buildPeople({ intake: readJson(INTAKE_FILE, []), inquiries: readJson(INQUIRIES_FILE, []), checkins: readJson(CHECKIN_FILE, []), guides: readJson(LEADS_FILE, []), manual: readJson(MANUAL_FILE, []), orders: readOrders() });
+}
+// days: a number, or Infinity for all time. Women first seen in that time, what each did, by source, plus reply times.
+function funnelFor(days, people, acts) {
+  const now = Date.now(), from = days === Infinity ? 0 : now - days * DAY_MS;
+  const f = leads.funnel(people || peopleNow(), from, now + 1);
+  const rows = (acts || actionRows()).filter((r) => REPLY_KINDS.includes(r.kind));
+  f.days = days === Infinity ? null : days;
+  f.replies = leads.replyStats(rows, from, now + 1, now, WORK);
+  const book = (acts || actionRows()).filter((r) => r.kind === 'book' && r.atMs >= from);
+  f.noTimeYet = book.filter((r) => !r.repliedMs).length;
+  return f;
+}
+// Paid women whose consult, review or programme is not finished yet, and women served in the last three weeks who are in the review
+// step. The steps are tapped here on the owner page; a consult with a time shows the day-before reminder ready to send (the
+// CONSULT-24H note from WHATSAPP-MESSAGES.md). Masterclass buyers are left out.
+function inProgress(now) {
+  const out = [];
+  for (const o of readOrders()) {
+    if (o.test || o.status !== 'paid' || !o.paidAt || o.planId === 'masterclass') continue;
+    const d = o.desk || {};
+    const closed = Boolean(d.servedAt || d.noShowAt);
+    const paidAge = now - Date.parse(o.paidAt), at = d.consultAt ? Date.parse(d.consultAt) : 0;
+    if (closed) { if (!(d.servedAt && !d.reviewedAt && now - Date.parse(d.servedAt) < 21 * DAY_MS)) continue; }
+    else if (!(o.planId === 'root-cause-90' ? paidAge < 120 * DAY_MS : paidAge < 30 * DAY_MS || (at && at > now - 14 * DAY_MS))) continue;
+    const te = o.lang === 'te', first = String(o.name || '').trim().split(/\s+/)[0] || '';
+    let wa = waUrl(o.phone);
+    if (wa && at && !closed && at > now - 2 * 3600e3 && at < now + 3 * DAY_MS) {
+      const when = whenText(d.consultAt, te);
+      const msg = te
+        ? `Hi ${first}, డాక్టర్ రాగ దీప్తి team నుండి reminder: మీ consult time: ${when}. Time confirm చేసినప్పుడు పంపిన video link లోనే call ఉంటుంది. అది కనిపించకపోతే ఇక్కడ reply ఇవ్వండి, మళ్లీ పంపిస్తాం. మీ reports, ప్రశ్నలు ready గా పెట్టుకోండి.`
+        : `Hi ${first}, a reminder from Dr Raga Deepthi's team: your consult is ${when}. The video link is the one we sent when we confirmed your time; if you cannot find it, reply here and we will send it again. Keep your reports and your questions close.`;
+      wa += `?text=${encodeURIComponent(msg)}`;
+    }
+    out.push({ orderId: o.id, planId: o.planId, name: o.name, phone: o.phone, what: o.planName, language: te ? 'Telugu' : 'English', paidAt: o.paidAt, consultAt: d.consultAt || null, needsClose: Boolean(at && at < now && !closed), served: Boolean(d.servedAt),
+      reviewAskedAt: (o.auto || {}).review3 || null, reviewDueAt: d.servedAt ? new Date(Date.parse(d.servedAt) + REVIEW_AFTER_DAYS * DAY_MS).toISOString() : null, desk: d, source: sourceLine(o), wa });
+  }
+  // open ones first (soonest consult, then the longest waiting), then the served ones in the review step
+  const rank = (x) => (x.served ? 1 : 0);
+  return out.sort((a, b) => rank(a) - rank(b) || (a.served ? Date.parse(b.desk.servedAt) - Date.parse(a.desk.servedAt) : a.consultAt && b.consultAt ? Date.parse(a.consultAt) - Date.parse(b.consultAt) : a.consultAt ? -1 : b.consultAt ? 1 : Date.parse(a.paidAt) - Date.parse(b.paidAt)));
+}
+
+// --- Stale-lead alert (owner only): one email when women have waited longer than the reply target ---------
+// Needs NOTIFY_EMAIL and the data folder outside the app (it remembers what it has told you). Each woman is mentioned once at the
+// target and once more if she is still waiting after one working day. Only women who arrived after the alert was first run count.
+// STALE_ALERT=off stops it. It never writes to a woman.
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const workDaysText = () => { const d = WORK.days; return d.length === 7 ? 'every day' : d.length > 2 ? `${DAY_NAMES[d[0]]} to ${DAY_NAMES[d[d.length - 1]]}` : d.map((x) => DAY_NAMES[x]).join(' and '); };
+let staleBusy = false; // a run still going when the next tick comes must not start a second one
+async function alertStale() {
+  if (staleBusy) return;
+  staleBusy = true;
+  try { await alertStaleOnce(); } finally { staleBusy = false; }
+}
+async function alertStaleOnce() {
+  if (!STALE_ON || !process.env.NOTIFY_EMAIL || DATA_INSIDE_APP) return;
+  const st0 = readJson(STATE_FILE, {});
+  const since = Date.parse(st0.staleSince) || Date.now(), now = Date.now(), told = st0.stale || {};
+  const acts = actionRows(), byId = new Map(acts.map((r) => [r.id, r]));
+  const fresh = waitingNow(acts, now).filter((w) => byId.get(w.id).atMs >= since);
+  const first = fresh.filter((w) => !(told[w.id] && told[w.id].l1));
+  const again = fresh.filter((w) => w.pastPromise && !(told[w.id] && told[w.id].l2));
+  if (!first.length && !again.length) return;
+  const line = (w) => [`- ${w.name || 'No name'}: ${w.label}${w.what ? ' (' + w.what + ')' : ''}`, `  Came from: ${w.source}`, `  Waiting ${fmtWork(w.waitedWorkMin)} of working time, target ${fmtWork(w.targetMin)}`, ...(w.wa ? ['  ' + w.wa] : [])].join('\n');
+  const n = new Set([...first, ...again].map((w) => w.id)).size;
+  const hrs = `${WORK.start}-${WORK.end}`;
+  const mail = await sendEmail({
+    to: process.env.NOTIFY_EMAIL,
+    subject: `Waiting for a reply: ${n} ${n === 1 ? 'woman' : 'women'}${again.length ? ' (some past one working day)' : ''}`,
+    text: [
+      `${n === 1 ? 'A woman has' : n + ' women have'} waited longer than our reply target. The target is a first human reply within ${fmtWork(TARGETS.reply)} of working time (${hrs} India time, ${workDaysText()}). What we say on the site is "usually within one working day".`,
+      '',
+      ...(first.length ? ['Past our target:', ...first.map(line), ''] : []),
+      ...(again.length ? ['Still waiting after one working day. Please reply today:', ...again.map(line), ''] : []),
+      'Reply on WhatsApp, then tap Done on her row so the clock stops:',
+      `${SITE_URL}/owner`,
+      '',
+      'Kind and short is enough. Help first; the sale can wait.',
+    ].join('\n'),
+  });
+  if (!mail.sent) { console.warn('[stale] Owner alert not sent:', mail.reason); return; }
+  const st = readJson(STATE_FILE, {}), mark = st.stale || {}, stamp = new Date().toISOString();
+  for (const w of first) mark[w.id] = { ...(mark[w.id] || {}), l1: stamp };
+  for (const w of again) mark[w.id] = { ...(mark[w.id] || {}), l2: stamp };
+  for (const k of Object.keys(mark)) if (Date.parse(mark[k].l1 || mark[k].l2) < Date.now() - 90 * DAY_MS) delete mark[k];
+  writeJson(STATE_FILE, { ...st, stale: mark });
+}
+const fmtWork = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ' ' + (min % 60) + ' min' : ''}`);
+setInterval(() => alertStale().catch((e) => console.warn('[stale] failed:', e.message)), (Number(process.env.STALE_TICK_SEC) > 0 ? Number(process.env.STALE_TICK_SEC) : 600) * 1000).unref(); // STALE_TICK_SEC only speeds up the local test
+
+(function startStale() {
+  if (!STALE_ON || DATA_INSIDE_APP) return;
+  const st = readJson(STATE_FILE, {});
+  if (!st.staleSince) writeJson(STATE_FILE, { ...st, staleSince: new Date().toISOString() });
+})();
+
+// Public: which optional questions the forms may show. Cached for a minute.
+app.get('/api/features', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=60');
+  res.json({ ok: true, heard: HEARD_ON });
+});
+
+// Owner: the funnel by source (also inside /api/admin/summary). ?days=7, 30 or all.
+app.get('/api/admin/funnel', (req, res) => {
+  if (!isAdmin(req)) return res.status(404).send('Not found');
+  res.setHeader('Cache-Control', 'no-store');
+  const days = req.query.days === 'all' ? Infinity : Math.min(Math.max(Number(req.query.days) || 7, 1), 3650);
+  res.json({ ok: true, at: new Date().toISOString(), workingHours: `${WORK.start}-${WORK.end} India time, days ${WORK.days.join(',')}`, targets: TARGETS, ...funnelFor(days) });
+});
+
+// Owner: mark a step on a paid order. The steps feed the funnel, the "consults coming up" list and the review request.
+const DESK_STEPS = { replied: 'repliedAt', booked: 'bookedAt', served: 'servedAt', noshow: 'noShowAt', reviewed: 'reviewedAt', testimonial: 'testimonialAt', noask: 'noAskAt' };
+app.post('/api/admin/mark', (req, res) => {
+  if (!isAdmin(req)) return res.status(404).send('Not found');
+  const b = req.body || {};
+  const key = typeof b.step === 'string' && Object.hasOwn(DESK_STEPS, b.step) ? DESK_STEPS[b.step] : null;
+  const all = readOrders();
+  const o = typeof b.orderId === 'string' ? all.find((x) => x.id === b.orderId) : null;
+  if (!key || !o || o.test || o.status !== 'paid') return res.status(400).json({ ok: false, error: 'Unknown step or order.' });
+  const d = { ...(o.desk || {}) };
+  if (b.on === false) { delete d[key]; if (b.step === 'booked') delete d.consultAt; }
+  else {
+    d[key] = new Date().toISOString();
+    if (b.step === 'served') delete d.noShowAt;
+    if (b.step === 'noshow') delete d.servedAt;
+    if (b.step === 'booked' && b.consultAt) {
+      const v = String(b.consultAt).trim();
+      if (!SETTING_RULES.masterclassEn.test(v) || !Number.isFinite(istMs(v))) return res.status(400).json({ ok: false, error: 'Please check the date and time.' });
+      d.consultAt = new Date(istMs(v)).toISOString();
+    }
+  }
+  o.desk = d;
+  writeOrders(all);
+  if (b.on !== false && zoho.syncStage) {
+    const tag = { booked: 'fhw-consult-booked', served: 'fhw-served', reviewed: 'fhw-reviewed', testimonial: 'fhw-testimonial-ok' }[b.step];
+    if (tag) zoho.syncStage(o, tag).catch((e) => console.warn('[zoho] Stage sync failed:', e.message));
+  }
+  return res.json({ ok: true, desk: d });
+});
+
+// Owner: log a woman who wrote to us somewhere the site cannot see (WhatsApp, Instagram, LinkedIn, a doctor's referral, an event).
+// Keep it to what she told us for contact: no health details here, they stay in the chat.
+app.post('/api/admin/lead', (req, res) => {
+  if (!isAdmin(req)) return res.status(404).send('Not found');
+  const b = req.body || {};
+  const name = clip(b.name, 80), phone = normalisePhone(b.phone);
+  const source = typeof b.source === 'string' && Object.hasOwn(leads.CHANNELS, b.source) && b.source !== 'direct' ? b.source : '';
+  if (!name || !phone) return res.status(400).json({ ok: false, error: 'Please add her name and WhatsApp number (with the country code if she is outside India).' });
+  if (!source) return res.status(400).json({ ok: false, error: 'Please choose where she came from.' });
+  let at = Date.now();
+  if (b.at) {
+    const v = String(b.at).trim();
+    const t = SETTING_RULES.masterclassEn.test(v) ? istMs(v) : NaN;
+    if (!Number.isFinite(t) || t > Date.now() + 5 * 60 * 1000 || t < Date.now() - 60 * DAY_MS) return res.status(400).json({ ok: false, error: 'Please check when she wrote (not in the future, not older than 60 days).' });
+    at = t;
+  }
+  const lead = {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name, phone,
+    source, sourceHow: 'manual', sourceDetail: clip(b.detail, 80), language: b.language === 'te' ? 'Telugu' : b.language === 'en' ? 'English' : '',
+    note: clip(b.note, 200), at: new Date(at).toISOString(), loggedAt: new Date().toISOString(),
+  };
+  const all = readJson(MANUAL_FILE, []);
+  all.push(lead);
+  writeJson(MANUAL_FILE, all);
+  if (zoho.syncManualLead) zoho.syncManualLead(lead).catch((e) => console.warn('[zoho] Manual lead sync failed:', e.message));
+  return res.json({ ok: true, id: lead.id });
+});
+app.post('/api/admin/lead/delete', (req, res) => {
+  if (!isAdmin(req)) return res.status(404).send('Not found');
+  const id = req.body && typeof req.body.id === 'string' ? req.body.id : '';
+  const all = readJson(MANUAL_FILE, []);
+  const keep = all.filter((x) => x.id !== id);
+  if (keep.length === all.length) return res.status(404).json({ ok: false });
+  writeJson(MANUAL_FILE, keep);
+  return res.json({ ok: true });
+});
+
+// One row per woman, ready for a spreadsheet or a CRM import: /api/admin/export/people
+function peopleRows() {
+  const day = (t) => (t ? new Date(Math.min(...t) + 5.5 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') : '');
+  return peopleNow().map((p) => ({
+    name: p.name, phone: p.phone, email: p.email, first_contact_ist: day([p.firstAt]), source: p.source, source_how: p.how, source_detail: p.detail, said_she_heard_from: p.heard,
+    asked: day(p.stage.question), checked_in: day(p.stage.checkin), guide: day(p.stage.guide), started_booking: day(p.stage.started), consult_time_agreed: day(p.stage.booked), paid: day(p.stage.paid),
+    revenue_inr: p.revenue.reduce((a, x) => a + x.amount, 0) / 100, served: day(p.stage.served), no_show: day(p.stage.noshow), review_asked: day(p.stage.asked), reviewed: day(p.stage.reviewed), testimonial_ok: day(p.stage.testimonial),
+  }));
+}
 
 // --- Set from /owner, no rebuild needed: next class dates, next batch start, calendar link ------------
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
