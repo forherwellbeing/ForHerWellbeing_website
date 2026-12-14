@@ -1,18 +1,35 @@
-/* For Her Wellbeing: privacy choice banner + Google Analytics 4 + Meta Pixel + conversion events.
+/* For Her Wellbeing: privacy choice banner + Google Analytics 4 + Meta Pixel + Microsoft Clarity + conversion events.
    Nothing loads until the visitor chooses "OK to analytics". No health details are ever sent.
    The Meta Pixel never loads on pages about a health condition (PCOS, weight, fertility, the PCOS journey),
-   so an ad platform cannot link a person to a condition. >>> IDs live here only. <<< */
+   so an ad platform cannot link a person to a condition.
+   Microsoft Clarity (page-use recordings and heatmaps) is held to a stricter rule, because its terms for health
+   sites forbid sensitive data: it loads ONLY on the short CLARITY_PAGE list of offer pages, never on a page about
+   a condition, never on a page with a form, and the Clarity project is set to Strict masking (all text hidden).
+   >>> IDs live here only. <<< */
 (function () {
   var CFG = {
     META_PIXEL_ID: '3728312173978097',   // 4HerWellbeing Meta dataset (confirm in Events Manager)
     GA4_ID: 'G-1SNV602017',              // FHW Google Analytics 4 property
+    CLARITY_ID: 'zsqpz9ap9h',            // Microsoft Clarity project "For Her Wellbeing", Strict masking (14 Dec 2026)
     DEBUG: /[?&]fhw_debug=1/.test(location.search)
   };
   var TE = location.pathname.indexOf('/te/') === 0 || document.documentElement.lang === 'te';
   var page = (location.pathname.replace(/\/+$/, '').split('/').pop() || 'index').replace(/\.html$/, '');
   var CONDITION_PAGE = /^(pcos|weight|lower-weight|fertility|journey)$/.test(page);
+  // Clarity runs only on these pages (English and Telugu alike). Adding a page here is a privacy decision.
+  var slug = location.pathname.replace(/^\/te(\/|$)/, '/').replace(/\/+$/, '').split('/').pop().replace(/\.html$/, '') || 'index';
+  var CLARITY_PAGE = /^(index|programme|review|masterclass|about|abroad|root-plate|videos)$/.test(slug);
   var loaded = false;
   function consented() { try { return localStorage.getItem('fhw_cookie') === 'accepted'; } catch (e) { return false; } }
+  // Without consent (or after it is withdrawn) Clarity must leave nothing behind on this site.
+  function clearClarityCookies() {
+    var host = location.hostname, bare = host.replace(/^www\./, '');
+    ['_clck', '_clsk'].forEach(function (n) {
+      [host, '.' + bare, ''].forEach(function (d) {
+        document.cookie = n + '=; Max-Age=0; path=/' + (d ? '; domain=' + d : '');
+      });
+    });
+  }
 
   function load() {
     if (loaded || !consented()) return; loaded = true;
@@ -27,6 +44,15 @@
       if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;
       s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');
       fbq('init', CFG.META_PIXEL_ID); fbq('track', 'PageView');
+    }
+    if (CFG.CLARITY_ID && CLARITY_PAGE) {
+      (function (c, l, a, r, i, t, y) {
+        c[a] = c[a] || function () { (c[a].q = c[a].q || []).push(arguments); };
+        t = l.createElement(r); t.async = 1; t.src = 'https://www.clarity.ms/tag/' + i;
+        y = l.getElementsByTagName(r)[0]; y.parentNode.insertBefore(t, y);
+      })(window, document, 'clarity', 'script', CFG.CLARITY_ID);
+      // The visitor said OK to analytics, not to ads: tell Clarity so, so it sets no ad cookie.
+      window.clarity('consentv2', { ad_Storage: 'denied', analytics_Storage: 'granted' });
     }
     var offer = { review: 'root-plate-review', programme: 'root-cause-90', masterclass: 'masterclass' }[page];
     if (offer) fhwTrack('ViewContent', { content_type: 'product', content_ids: [offer] });
@@ -59,17 +85,17 @@
     var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
     var d = document.createElement('div'); d.id = 'fhw-cookie'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Privacy choice');
     d.innerHTML = TE
-      ? '<div class=\"in\"><p><strong>మీ privacy, మీ choice.</strong> Site work అవ్వడానికి అవసరమైన storage వాడతాం. మీరు OK అంటే, visits, ads measure చేయడానికి Google Analytics, Meta Pixel కూడా వాడతాం. Health details ఎప్పుడూ పంపం. <a href=\"/te/privacy-policy.html\">Privacy Policy</a></p>' +
+      ? '<div class=\"in\"><p><strong>మీ privacy, మీ choice.</strong> Site work అవ్వడానికి అవసరమైన storage వాడతాం. మీరు OK అంటే, visits, ads measure చేయడానికి Google Analytics, Meta Pixel కూడా వాడతాం. కొన్ని pages లో ఎక్కడ tap చేస్తున్నారో చూడటానికి Microsoft Clarity వాడతాం (screen మీద text అంతా hide అవుతుంది). Health details ఎప్పుడూ పంపం. <a href=\"/te/privacy-policy.html\">Privacy Policy</a></p>' +
         '<div class="b"><button class="n" type="button">అవసరమైనవి మాత్రమే</button><button class="y" type="button">Analytics OK</button></div></div>'
-      : '<div class="in"><p><strong>Your privacy choice.</strong> We use essential storage to run this site. With your OK, we also use Google Analytics and the Meta Pixel to measure visits and ads. No health details are ever sent. <a href="/privacy-policy.html">Privacy Policy</a></p>' +
+      : '<div class="in"><p><strong>Your privacy choice.</strong> We use essential storage to run this site. With your OK, we also use Google Analytics and the Meta Pixel to measure visits and ads. On a few pages we also use Microsoft Clarity to see where people tap (it hides all text on screen). No health details are ever sent. <a href="/privacy-policy.html">Privacy Policy</a></p>' +
         '<div class="b"><button class="n" type="button">Essential only</button><button class="y" type="button">OK to analytics</button></div></div>';
     document.body.appendChild(d); document.body.classList.add('fhw-has-cookie');
-    function close(v) { try { localStorage.setItem('fhw_cookie', v); } catch (e) {} d.remove(); document.body.classList.remove('fhw-has-cookie'); if (v === 'accepted') load(); }
+    function close(v) { try { localStorage.setItem('fhw_cookie', v); } catch (e) {} d.remove(); document.body.classList.remove('fhw-has-cookie'); if (v === 'accepted') load(); else clearClarityCookies(); }
     d.querySelector('.y').onclick = function () { close('accepted'); };
     d.querySelector('.n').onclick = function () { close('essential'); };
   }
   window.fhwCookieSettings = function () { try { localStorage.removeItem('fhw_cookie'); } catch (e) {} location.reload(); return false; };
 
-  function init() { banner(); load(); }
+  function init() { if (!consented()) clearClarityCookies(); banner(); load(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

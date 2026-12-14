@@ -66,7 +66,7 @@
     : 'I agree to the <a href="/privacy-policy.html" target="_blank">Privacy Policy</a> and understand this is nutrition and lifestyle coaching, not medical diagnosis or treatment. We may message you on WhatsApp or email about this booking.';
 
   var html =
-    '<div class="co-modal" role="dialog" aria-modal="true" aria-labelledby="coTitle">' +
+    '<div class="co-modal" role="dialog" aria-modal="true" aria-labelledby="coTitle" data-clarity-mask="True">' +
       '<button type="button" class="co-close" aria-label="Close">&times;</button>' +
       '<form id="coForm" novalidate>' +
         '<p class="co-kicker">' + t('Secure checkout') + '</p>' +
