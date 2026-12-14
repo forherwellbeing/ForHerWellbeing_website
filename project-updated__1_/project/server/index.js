@@ -182,7 +182,7 @@ async function sendEmail({ to, subject, text, replyTo }) {
     return { sent: true };
   } catch (err) {
     mailFailed();
-    return { sent: false, reason: err.message };
+    return { sent: false, reason: RESEND_API_KEY ? String(err.message).split(RESEND_API_KEY).join('[key]') : err.message }; // a header error quotes the whole key
   }
 }
 
@@ -1446,6 +1446,89 @@ app.post('/api/razorpay/webhook', async (req, res) => {
   }
 });
 
+// --- Do Razorpay and Resend still accept our keys? (14 Dec 2026) ---------------------------------------------------
+// /api/health used to say only that a key was SET. On 14 Dec the Resend key and the Razorpay secret were both set and both refused,
+// for days, and nothing noticed: no receipt could be sent and no customer could start a payment. One cheap read-only call to each
+// provider now checks that it accepts the key. The answer is kept for 10 minutes (2 minutes while something is wrong or unknown, so a
+// fix shows quickly), so no visitor can make us call a provider more often than that.
+//   true  = accepted
+//   false = refused (a bad, revoked or mismatched key): the uptime monitor (?strict=1) goes red
+//   null  = not checked yet, switched off (KEY_CHECK=off) or the provider did not answer: an outage at Razorpay or Resend is not a bad key
+// The probes send nothing real: Razorpay is asked for one order list entry, Resend gets an empty send request (answered "missing field").
+// KEYCHECK_OK_MS and KEYCHECK_RETRY_MS only speed the check up for the local test. No key or secret ever leaves this function except as the login.
+const KEYCHECK_ON = !/^(off|0|false|no)$/i.test(process.env.KEY_CHECK || '');
+const KEYCHECK_OK_MS = Number(process.env.KEYCHECK_OK_MS) > 0 ? Number(process.env.KEYCHECK_OK_MS) : 10 * 60 * 1000;
+const KEYCHECK_RETRY_MS = Number(process.env.KEYCHECK_RETRY_MS) > 0 ? Number(process.env.KEYCHECK_RETRY_MS) : 2 * 60 * 1000;
+const KEYCHECK_WAIT_MS = 4000;
+// What went wrong, in words that can never hold a key: the error's name or code, never its message (a header error quotes the whole key).
+const probeErr = (err) => (err && (err.name === 'TimeoutError' || err.name === 'AbortError') ? 'timed out' : String((err && err.cause && err.cause.code) || (err && err.name) || 'error').replace(/[^\w .-]/g, '').slice(0, 40));
+async function probeRazorpay() {
+  if (!paymentsEnabled) return { ok: null, why: 'The Razorpay keys are not set.' };
+  try {
+    const auth = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString('base64');
+    const res = await fetch(`${RAZORPAY_API}/orders?count=1`, { headers: { Authorization: `Basic ${auth}` }, signal: AbortSignal.timeout(KEYCHECK_WAIT_MS) });
+    if (res.status === 401) { // Razorpay answers 401 "Authentication failed" to a wrong, revoked or mismatched Key ID and secret
+      const d = await res.json().catch(() => ({}));
+      return { ok: false, why: `Razorpay ${res.status}: ${String((d.error && d.error.description) || 'the keys were refused').slice(0, 120)}.` };
+    }
+    // 403 would be a permission or address rule, not a bad key; like 429 and server errors it is reported as "not checked", never as a refusal.
+    if (res.status === 403 || res.status === 429 || res.status >= 500) return { ok: null, why: `Razorpay answered ${res.status}, so the keys could not be checked.` };
+    return { ok: true, why: '' };
+  } catch (err) {
+    return { ok: null, why: `Razorpay did not answer (${probeErr(err)}), so the keys could not be checked.` };
+  }
+}
+async function probeResend() {
+  if (!RESEND_API_KEY) return { ok: null, why: 'RESEND_API_KEY is not set.' };
+  // A line break or a null character inside the key cannot be sent as a header at all: every real email fails the same way. Said here without quoting the key.
+  if (/[\r\n\0]/.test(RESEND_API_KEY)) return { ok: false, why: 'RESEND_API_KEY holds a line break or a hidden character, so no email can be sent. Paste the key again, on one line.' };
+  try {
+    // An empty send request: a key Resend accepts gets a "missing field" answer (422) and nothing is sent; a key it refuses gets "API key is invalid" (401).
+    const res = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(KEYCHECK_WAIT_MS) });
+    if (res.status === 429 || res.status >= 500) return { ok: null, why: `Resend answered ${res.status}, so the key could not be checked.` };
+    const text = await res.text().catch(() => '');
+    let name = '';
+    try { name = String(JSON.parse(text).name || ''); } catch (e) { /* not JSON: a firewall or proxy page */ }
+    // Refused: any 401 (invalid, deleted or missing key); a 403 only with Resend's own key-problem names (a bare 403 can come from a firewall in front of Resend);
+    // a 400 or 403 that says the key is invalid. Resend's documented answers, 14 Dec 2026.
+    const invalidWords = /api key is invalid|invalid_api_key|invalid api key/i.test(text);
+    if (res.status === 401 || (res.status === 403 && /^(suspended_api_key|restricted_api_key|invalid_api_key)$/.test(name)) || ([400, 403].includes(res.status) && invalidWords)) {
+      const what = invalidWords ? 'the API key is invalid' : name === 'suspended_api_key' ? 'the API key is suspended' : name === 'restricted_api_key' ? 'the API key is restricted or not active' : name === 'missing_api_key' ? 'Resend received no API key' : 'the API key was refused';
+      return { ok: false, why: `Resend ${res.status}: ${what}.` };
+    }
+    // Accepted: Resend read the empty request and complained about the missing fields (422, or a 400 validation message). Any other answer is not a verdict.
+    if (res.status === 422 || res.status === 400 || res.ok) return { ok: true, why: '' };
+    return { ok: null, why: `Resend answered ${res.status}, so the key could not be checked.` };
+  } catch (err) {
+    return { ok: null, why: `Resend did not answer (${probeErr(err)}), so the key could not be checked.` };
+  }
+}
+const keyState = {
+  razorpay: { name: 'Razorpay', probe: probeRazorpay, ok: null, why: '', at: 0, running: null },
+  email: { name: 'Resend', probe: probeResend, ok: null, why: '', at: 0, running: null },
+};
+function refreshKey(k) {
+  if (!KEYCHECK_ON) return Promise.resolve();
+  if (k.running) return k.running;
+  if (k.at && Date.now() - k.at < (k.ok === true ? KEYCHECK_OK_MS : KEYCHECK_RETRY_MS)) return Promise.resolve();
+  k.running = k.probe()
+    .then((r) => {
+      if (r.ok === false && k.ok !== false) console.error(`[keys] ${k.name} refuses our key: ${r.why}`);
+      else if (r.ok === true && k.ok === false) console.log(`[keys] ${k.name} accepts our key again.`);
+      // An answer that is not a verdict (null: timeout, 429, 5xx) never wipes a confirmed refusal: a provider outage does not mend a bad key, and the
+      // monitor must not say "recovered" and then go red again. Only a definite "accepted" clears it.
+      if (!(r.ok === null && k.ok === false)) { k.ok = r.ok; k.why = r.why; }
+      k.at = Date.now();
+    })
+    .catch((err) => console.warn('[keys] check failed:', err.message))
+    .finally(() => { k.running = null; });
+  return k.running;
+}
+const refreshKeys = () => Promise.all([refreshKey(keyState.razorpay), refreshKey(keyState.email)]);
+// An answer waits for the check only when the saved result has expired (about once in 10 minutes, at most 4 s), so what the health page
+// and the owner page say is never older than that. Many requests at once share one check.
+async function keysReady() { await refreshKeys(); }
+
 // Deploy check: shows what is switched on, never any secret values.
 function healthNow() {
   return {
@@ -1453,16 +1536,28 @@ function healthNow() {
     emailFromSet: RESEND_FROM !== 'onboarding@resend.dev', notify: Boolean(process.env.NOTIFY_EMAIL), dataOutsideApp: !DATA_INSIDE_APP,
     emailOtp: REQUIRE_EMAIL_OTP, unfinishedAlert: ABANDON_ON, timedEmails: AUTO_EMAILS, timedKinds: AUTO_EMAILS ? AUTO_KINDS : [], staleAlert: STALE_ON, heardQuestion: HEARD_ON, reviewLink: Boolean(REVIEW_URL), wavesfloHook: Boolean(WAVESFLO_SECRET), hooks: HOOKS.length, scheduleGuard: true, pricing: afterRise() ? 'founding' : 'year-end', pages2027: fs.existsSync(SITE_2027_DIR), crm: Boolean(zoho.enabled),
     emailFailures24h: mailFails.filter((t) => Date.now() - t < 24 * 60 * 60 * 1000).length, dailySummary: SUMMARY_ON && Boolean(process.env.NOTIFY_EMAIL) && !DATA_INSIDE_APP, ownerKey: Boolean(process.env.ADMIN_KEY), preview: Boolean(process.env.RENDER),
+    // Do the providers accept the keys (see the key check above)? razorpayMode comes from the public Key ID, which every checkout page already shows.
+    razorpayMode: /^rzp_live_/.test(RAZORPAY_KEY_ID || '') ? 'live' : /^rzp_test_/.test(RAZORPAY_KEY_ID || '') ? 'test' : null,
+    razorpayAccepted: keyState.razorpay.ok, emailKeyAccepted: keyState.email.ok,
+    keysCheckedAt: Math.max(keyState.razorpay.at, keyState.email.at) ? new Date(Math.max(keyState.razorpay.at, keyState.email.at)).toISOString() : null,
   };
 }
-// Add ?strict=1 for an uptime monitor: it then answers 503 when payments or email are not set up, not only when the site is down.
-app.get('/api/health', (req, res) => {
+// Add ?strict=1 for an uptime monitor: it then answers 503 when payments or email are not set up, or when Razorpay or Resend refuse our key
+// (since 14 Dec 2026), not only when the site is down. A provider that merely does not answer (razorpayAccepted or emailKeyAccepted null) does not turn it red.
+app.get('/api/health', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  const h = healthNow();
-  // ?diag=1 (14 Dec 2026): how the app sees a visitor behind the host's CDN, and which Node runs it. seenAs is the address the per-visitor limits use:
-  // it should be the visitor's own address, not a proxy shared by everyone.
-  if (req.query.diag) h.diag = { node: process.version, seenAs: req.ip, forwardedForEntries: String(req.get('x-forwarded-for') || '').split(',').filter(Boolean).length, trustProxy: app.get('trust proxy') };
-  res.status(req.query.strict && !(h.payments && h.email && h.emailFromSet) ? 503 : 200).json(h);
+  try {
+    await keysReady();
+    const h = healthNow();
+    // ?diag=1 (14 Dec 2026): how the app sees a visitor behind the host's CDN, and which Node runs it. seenAs is the address the per-visitor limits use:
+    // it should be the visitor's own address, not a proxy shared by everyone.
+    if (req.query.diag) h.diag = { node: process.version, seenAs: req.ip, forwardedForEntries: String(req.get('x-forwarded-for') || '').split(',').filter(Boolean).length, trustProxy: app.get('trust proxy') };
+    const broken = !(h.payments && h.email && h.emailFromSet) || h.razorpayAccepted === false || h.emailKeyAccepted === false;
+    return res.status(req.query.strict && broken ? 503 : 200).json(h);
+  } catch (err) {
+    console.error('[health] failed:', err.message);
+    return res.status(500).json({ ok: false });
+  }
 });
 
 // --- Owner desk: one page for the phone (/owner) and a morning summary email ------------------------
@@ -1514,6 +1609,7 @@ function ownerSummary() {
     settings: readSettings(),
     showing: upcoming(),
     ownerKeyShort: String(process.env.ADMIN_KEY || '').length < 16,
+    keyWhy: { razorpay: keyState.razorpay.why, email: keyState.email.why }, // short reasons for the owner page, never a key
   };
 }
 function summaryEmail(sum) {
@@ -1543,7 +1639,7 @@ function summaryEmail(sum) {
       ...(((sum.funnel || {}).d7 || { rows: [] }).rows.filter((r) => r.fresh).length ? ['', 'Where new women came from, last 7 days: ' + sum.funnel.d7.rows.filter((r) => r.fresh).map((r) => `${r.label} ${r.fresh}`).join(', ') + '.'] : []),
       '',
       `Everything in one place: ${SITE_URL}/owner`,
-      `Site check: payments ${h.payments ? 'on' : 'OFF'}, email ${h.email && h.emailFromSet ? 'on' : 'NEEDS SETTING UP'}, CRM ${h.crm ? 'on' : 'off'}${h.emailFailures24h ? `, ${h.emailFailures24h} emails failed in the last day` : ''}.`,
+      `Site check: payments ${h.payments ? 'on' : 'OFF'}, email ${h.email && h.emailFromSet ? 'on' : 'NEEDS SETTING UP'}, CRM ${h.crm ? 'on' : 'off'}${h.emailFailures24h ? `, ${h.emailFailures24h} emails failed in the last day` : ''}${h.razorpayAccepted === false ? '. WARNING: Razorpay is refusing the site\'s keys, so nobody can pay online' : ''}${h.razorpayMode === 'test' ? '. Razorpay is in TEST mode, so real payments will not work' : ''}.`,
     ].join('\n'),
   };
 }
@@ -1556,17 +1652,24 @@ async function dailySummary() {
   if (ist.getUTCHours() < SUMMARY_HOUR) return;
   if (readJson(STATE_FILE, {}).lastSummary === today) return;
   writeJson(STATE_FILE, { ...readJson(STATE_FILE, {}), lastSummary: today }); // claim first, so two server processes cannot both send
+  await keysReady(); // so the "Razorpay is refusing the keys" line is never left out because the last check was old
   const mail = await sendEmail({ to: process.env.NOTIFY_EMAIL, ...summaryEmail(ownerSummary()) });
   if (!mail.sent) { const st = readJson(STATE_FILE, {}); if (st.lastSummary === today) { delete st.lastSummary; writeJson(STATE_FILE, st); } }
 }
 setInterval(() => dailySummary().catch((e) => console.warn('[summary] failed:', e.message)), 10 * 60 * 1000).unref();
 // Add ?as=email to read the morning email as it would be sent.
-app.get('/api/admin/summary', (req, res) => {
+app.get('/api/admin/summary', async (req, res) => {
   if (!isAdmin(req)) return res.status(404).send('Not found');
   res.setHeader('Cache-Control', 'no-store');
-  const sum = ownerSummary();
-  if (req.query.as === 'email') { const m = summaryEmail(sum); return res.type('text/plain; charset=utf-8').send(`Subject: ${m.subject}\n\n${m.text}`); }
-  return res.json(sum);
+  try {
+    await keysReady(); // the owner page shows whether Razorpay and Resend accept the keys
+    const sum = ownerSummary();
+    if (req.query.as === 'email') { const m = summaryEmail(sum); return res.type('text/plain; charset=utf-8').send(`Subject: ${m.subject}\n\n${m.text}`); }
+    return res.json(sum);
+  } catch (err) {
+    console.error('[owner] summary failed:', err.message);
+    return res.status(500).json({ ok: false });
+  }
 });
 // Tick a row off the follow-up lists (or untick it).
 app.post('/api/admin/done', (req, res) => {
@@ -2060,4 +2163,5 @@ app.use((req, res) => {
 
 app.listen(PORT, () => {
   console.log(`For Her Wellbeing server running at http://localhost:${PORT}`);
+  setTimeout(() => refreshKeys(), 2000).unref(); // warm the key check, so the owner page and the morning email already know
 });

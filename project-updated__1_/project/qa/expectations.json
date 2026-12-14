@@ -50,6 +50,8 @@
   "_healthMustBeTrue": "Switches that are on today and must stay on. /api/health?strict=1 itself answers 503 when payments or the receipt sender stop; these add the rest.",
   "healthMustBeTrue": ["ok", "payments", "webhook", "email", "emailFromSet", "notify", "dataOutsideApp", "unfinishedAlert", "scheduleGuard", "pages2027", "dailySummary", "ownerKey"],
   "healthMustBeFalse": ["preview"],
+  "_razorpayMode": "The real site takes real money: its Razorpay Key ID must be a LIVE one (rzp_live_). On 14 Dec 2026 it held a test key (rzp_test_) and a secret Razorpay refused, so nobody could pay. The live check fails if /api/health says anything else.",
+  "razorpayMode": "live",
 
   "_privatePaths": "Must never be downloadable from the public site.",
   "privatePaths": ["/server/index.js", "/server/owner.html", "/package.json", "/package-lock.json", "/data/orders.json", "/data/inquiries.json", "/.env", "/node_modules/express/package.json", "/qa/README.md", "/qa/run.js", "/.github/workflows/website-qa.yml", "/tools/"],

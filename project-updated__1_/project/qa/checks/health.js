@@ -26,6 +26,21 @@ module.exports = async function health(ctx) {
 
   if (h.emailFailures24h > 0) rep.warn(`${h.emailFailures24h} email(s) failed to send in the last 24 hours (see the owner page: a customer may be missing a receipt)`);
 
+  // Do Razorpay and Resend ACCEPT the keys? (14 Dec 2026: both keys were set and both were refused for days; "set" was all the old check saw.)
+  // false = refused: red. null = the provider did not answer or the check is off: a warning, an outage is not a bad key. Missing = the live site is still
+  // on code from before this check (a deploy takes about two minutes, and a code-only push is not seen by the drift check): a warning too. The local run
+  // (money.js) requires the fields strictly, so a refactor that drops them cannot reach the live site unnoticed.
+  for (const [field, label] of [['razorpayAccepted', "Razorpay accepts the site's keys"], ['emailKeyAccepted', "the email service accepts the site's key"]]) {
+    const v = h[field];
+    if (v === true || v === false) rep.ok(v === true, label, `the health page says ${field} = false`);
+    else rep.warn(`${label}: not confirmed (${field} is ${v === undefined ? 'missing: the live site may still be on older code' : 'null: a provider did not answer, or the check is switched off'})`);
+  }
+  // The real site takes real money: it must hold Razorpay LIVE keys. The local copy and the self-test run on stand-ins with a test Key ID, so only the real site is held to it.
+  if (ctx.real) {
+    if (h.razorpayMode === undefined) rep.warn('the live site does not report its Razorpay mode yet (it may still be on older code)');
+    else rep.ok(h.razorpayMode === expect.razorpayMode, `the live site uses Razorpay ${String(expect.razorpayMode).toUpperCase()} keys (the Key ID starts rzp_${expect.razorpayMode}_)`, `the health page says razorpayMode = ${h.razorpayMode}`);
+  }
+
   // Which Node runs the live site (22 since 14 Dec). Only the version string is read.
   if (ctx.real) {
     const d = await ctx.page('/api/health?diag=1');

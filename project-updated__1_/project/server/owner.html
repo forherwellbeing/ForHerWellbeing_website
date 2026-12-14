@@ -364,6 +364,10 @@ table.funnel tr.tot td{font-weight:700;color:var(--plum)}
     if (h.emailFailures24h) items.push(['bad', h.emailFailures24h + (h.emailFailures24h === 1 ? ' email' : ' emails') + ' failed in the last day.', 'Tap "Send me a test email" below to see the reason.']);
     var lost = (data.paid || []).filter(function (p) { return p.receipt === false && !p.done; });
     if (lost.length) items.push(['bad', lost.length + (lost.length === 1 ? ' paid customer' : ' paid customers') + ' did not get the receipt email.', 'Marked in the Paid list. Please message ' + (lost.length === 1 ? 'her' : 'them') + ' on WhatsApp.']);
+    var why = function (k) { return ((data.keyWhy || {})[k] || '').trim(); };
+    if (h.razorpayAccepted === false) items.push(['bad', "Razorpay is refusing the site's payment keys.", 'Nobody can pay online. ' + why('razorpay') + ' Put the right Key ID and secret in the hosting settings (RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET), then redeploy.']);
+    if (h.emailKeyAccepted === false) items.push(['bad', "The email service is refusing the site's key.", 'No receipt and no alert can go out. ' + why('email') + ' Make a new key in Resend, put it in RESEND_API_KEY in the hosting settings, then redeploy.']);
+    if (h.payments && h.razorpayMode === 'test') items.push(['warn', 'Razorpay is in test mode.', 'The site holds a test Key ID (rzp_test_). Real payments will not work until the live Key ID and a live secret are in the hosting settings.']);
     if (h.payments && !h.webhook) items.push(['warn', "Razorpay's safety-net call is not set up.", 'If she closes the page right after paying, the site may not record it. Add the webhook in Razorpay and RAZORPAY_WEBHOOK_SECRET here.']);
     if (data.ownerKeyShort) items.push(['warn', 'Your owner key is short.', 'Use 20 or more characters, as this page shows customer details.']);
     if (h.preview) items.push(['warn', 'This is the preview address.', 'Its saved data is wiped on every update. Customers should only ever use forherwellbeing.com.']);
@@ -596,8 +600,14 @@ table.funnel tr.tot td{font-weight:700;color:var(--plum)}
 
   function renderCheck() {
     var h = data.health, ul = $('check');
+    var kw = function (k) { return ((data.keyWhy || {})[k] || '').trim(); };
     var rows = [
       [h.payments ? 'y' : 'n', 'Online payment', h.payments ? '' : 'Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.'],
+      [h.razorpayAccepted === false || (h.payments && h.razorpayMode === 'test') ? 'n' : h.razorpayAccepted === true ? 'y' : 'i',
+        'Razorpay accepts the site\'s keys' + (h.razorpayMode ? ' (' + h.razorpayMode + ' mode)' : ''),
+        h.razorpayAccepted === false ? kw('razorpay') + ' Nobody can pay until the keys are put right.' : h.razorpayMode === 'test' ? 'Test mode: real payments will not work. Use the live Key ID and a live secret.' : h.razorpayAccepted === null ? 'Not checked yet, or Razorpay did not answer. ' + kw('razorpay') : ''],
+      [h.emailKeyAccepted === true ? 'y' : h.emailKeyAccepted === false ? 'n' : 'i', 'The email service accepts the site\'s key',
+        h.emailKeyAccepted === false ? kw('email') + ' No receipt or alert can go out until the key is put right.' : h.emailKeyAccepted === null ? 'Not checked yet, or Resend did not answer. ' + kw('email') : ''],
       [h.webhook ? 'y' : 'n', "Razorpay's safety-net call (webhook)", h.webhook ? '' : 'Add RAZORPAY_WEBHOOK_SECRET and the webhook address in Razorpay.'],
       [h.email ? 'y' : 'n', 'Email sending', h.email ? '' : 'Add RESEND_API_KEY.'],
       [h.emailFromSet ? 'y' : 'n', 'Emails come from your own address', h.emailFromSet ? '' : 'Set RESEND_FROM (verify your domain in Resend first).'],
