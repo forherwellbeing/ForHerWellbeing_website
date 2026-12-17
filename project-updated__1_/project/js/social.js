@@ -2,7 +2,7 @@
    >>> Edit the three links below — this is the only place they live. <<< */
 (function () {
   var LINKS = {
-    whatsapp:  'https://wa.me/918008383699',
+    whatsapp:  'https://wa.me/919987462349',
     instagram: 'https://www.instagram.com/dr_ragadeepthi/',
     linkedin:  'https://www.linkedin.com/company/for-her-wellbeing/posts/'
   };

@@ -218,7 +218,7 @@ async function sendConfirmationEmail(inquiry) {
     `Phone: ${inquiry.phone}`,
     `Message: ${inquiry.message || '(no message provided)'}`,
     '',
-    "If it's urgent, you can also reach us directly on WhatsApp: https://wa.me/918008383699",
+    "If it's urgent, you can also reach us directly on WhatsApp: https://wa.me/919987462349",
     '',
     'Warm regards,',
     'For Her Wellbeing',
@@ -551,7 +551,7 @@ app.post('/api/lead', async (req, res) => {
       process.env.NOTIFY_EMAIL ? sendEmail({ to: process.env.NOTIFY_EMAIL, subject: `Guide download: ${lead.name}`, replyTo: lead.email,
         text: `Name: ${lead.name}\nEmail: ${lead.email}\nWhatsApp: ${lead.phone || '-'}\nGuide: ${lead.guide}\nSource: ${sourceLine(lead)}\nTime: ${lead.submittedAt}` }) : null,
       sendEmail({ to: lead.email, subject: `Your ${g.name} from For Her Wellbeing`,
-        text: `Hi ${lead.name},\n\nThank you for your interest. Here is your guide:\n${link}\n(PDF: ${link}pcos-starter-guide.pdf)\n\nIf you would like help applying it, message us on WhatsApp at +91 8008383699 or book a 45-minute call: ${site}/contact.html\n\nFor Her Wellbeing\nNutrition and lifestyle coaching. Not a substitute for medical diagnosis or treatment.` }),
+        text: `Hi ${lead.name},\n\nThank you for your interest. Here is your guide:\n${link}\n(PDF: ${link}pcos-starter-guide.pdf)\n\nIf you would like help applying it, message us on WhatsApp at +91 9987462349 or book a 45-minute call: ${site}/contact.html\n\nFor Her Wellbeing\nNutrition and lifestyle coaching. Not a substitute for medical diagnosis or treatment.` }),
     ]).catch((e) => console.warn('[lead] email failed:', e.message));
     emit('lead.guide', lead);
     zoho.syncInquiry({ name: lead.name, email: lead.email, phone: lead.phone, interest: 'Free guide: ' + lead.guide, message: '', submittedAt: lead.submittedAt, source: lead.source, sourceDetail: lead.sourceDetail, heard: lead.heard, heardDetail: lead.heardDetail })
@@ -931,7 +931,7 @@ const REQUIRE_EMAIL_OTP = /‌(on|1|true|yes)$/i.test(process.env.CHECKOUT_EMAIL
 
 // What the customer does right after paying, by plan: shown on the thank-you screen and in the receipt.
 // {pid} becomes the payment ID. Telugu is DRAFT until Deepthi reviews it.
-const WA_NUMBER = '918008383699';
+const WA_NUMBER = '919987462349';
 const NEXT = {
   'root-plate-review': {
     en: { steps: ['Send photos of one ordinary day of meals and your latest reports on WhatsApp. The button below opens the chat with your message ready.', 'Your written review arrives on WhatsApp within 72 hours of your photos and reports.', 'If you book a consult or join The Root Cause 90 within 30 days, this payment is credited.'],

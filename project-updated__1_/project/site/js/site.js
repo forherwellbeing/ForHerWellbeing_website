@@ -63,7 +63,7 @@ const fhwHeard = (() => {
   if (dataEl && panel && askBtn) {
     const B = JSON.parse(dataEl.textContent), body = panel.querySelector('.botbody');
     const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    const WA = 'https://wa.me/918008383699?text=';
+    const WA = 'https://wa.me/919987462349?text=';
     let me = null;
     try { me = JSON.parse(localStorage.getItem('fhwIntake') || 'null'); } catch (_) {}
     const opts = a => a.map((x, i) => `<option value="${i}">${esc(x)}</option>`).join('');

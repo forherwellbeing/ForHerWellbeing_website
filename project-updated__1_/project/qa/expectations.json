@@ -51,7 +51,7 @@
   "healthMustBeTrue": ["ok", "payments", "webhook", "email", "emailFromSet", "notify", "dataOutsideApp", "unfinishedAlert", "scheduleGuard", "pages2027", "dailySummary", "ownerKey"],
   "healthMustBeFalse": ["preview"],
   "_whatsappNumber": "The only WhatsApp number any chat link on the site may open (country code first, no plus). A link to another number would send customers to the wrong person.",
-  "whatsappNumber": "918008383699",
+  "whatsappNumber": "919987462349",
   "_razorpayMode": "The real site takes real money: its Razorpay Key ID must be a LIVE one (rzp_live_). On 14 Dec 2026 it held a test key (rzp_test_) and a secret Razorpay refused, so nobody could pay. The live check fails if /api/health says anything else.",
   "razorpayMode": "live",
 
