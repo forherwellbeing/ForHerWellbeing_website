@@ -17,12 +17,14 @@ function repoFileFor(ctx, p) {
   const candidates = /\.html$/.test(rel) || clean.endsWith('/')
     ? [path.join(ctx.htmlDir(), rel), path.join(ctx.projectDir, 'site', rel)]
     : [path.join(ctx.projectDir, 'site', rel)];
+  // The free guide lives in guides/ in the project folder, outside site/ (the server serves it from there).
+  if (/^\/guides\//.test(clean)) candidates.push(path.join(ctx.projectDir, rel));
   return candidates.find((f) => fs.existsSync(f) && fs.statSync(f).isFile()) || null;
 }
 
 function targets(ctx) {
   const pages = ctx.sitemapPaths;
-  const files = ['/js/site.js', '/js/checkout.js', '/js/fhw-track.js', '/css/site.css', '/llms.txt', '/robots.txt', '/sitemap.xml', '/privacy-policy.html', '/te/privacy-policy.html'];
+  const files = ['/js/site.js', '/js/checkout.js', '/js/fhw-track.js', '/css/site.css', '/llms.txt', '/robots.txt', '/sitemap.xml', '/privacy-policy.html', '/te/privacy-policy.html', '/guides/pcos-starter-guide/', '/guides/pcos-starter-guide/pcos-starter-guide.pdf'];
   return [...new Set(pages.concat(files))];
 }
 

@@ -43,6 +43,12 @@ module.exports = async function noprice(ctx) {
   rep.ok(pageBad.length === 0, `no rupee sign, price data or price wording on any of ${normal.length} pages (English and Telugu)`, short(pageBad.filter((x) => !x.startsWith('/preview-2027')), 3));
   rep.ok(pageBad.filter((x) => x.startsWith('/preview-2027')).length === 0, `the ${preview.length} pages for 1 January carry no price either`, short(pageBad.filter((x) => x.startsWith('/preview-2027')), 3));
 
+  // 1b. The free guide page is noindex, so it is not in the sitemap and the loop above never read it (it kept an old consult price until
+  // 17 Dec). Read it on its own, same rule. Its PDF is built from the same text; the guide's build script refuses to build with a price in it.
+  const guide = await ctx.page('/guides/pcos-starter-guide/');
+  const guideBad = guide.status === 200 ? findings(guide.text) : [];
+  rep.ok(guide.status === 200 && guideBad.length === 0, 'the free PCOS Starter Guide page carries no price', guide.status === 200 ? short(guideBad, 3) : `the page answered ${guide.status || guide.error}`);
+
   // 2. Public APIs and plain files: no price, no price-like key.
   const apis = ['/api/health', '/api/health?strict=1', '/api/schedule', '/llms.txt', '/robots.txt', '/sitemap.xml'];
   const apiBad = [];
