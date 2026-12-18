@@ -12,14 +12,31 @@
 //   Time limit      a site that answers the home page and then hangs: the run stops itself at its limit, exit code 1, names the check it was in, and keeps what it had.
 //   No false alarm  any answer counts as "reached", an error page too (the other checks judge what the site says).
 //   Drift wording   files that never answered are called "did not answer", not "differ" and not "the deploy did not finish".
+//   Bot wall        the host's own "Just a moment... / Checking your browser" page (HTTP 403, shown to automated Chrome) is a WARNING that the browser checks stood down, never
+//                   a failure, and no check tries to get past it (added 18 Dec 2026; lib/blockpage.js). QA_ASSUME_REAL=1 lets a stand-in on this machine play the real host.
 const fs = require('fs');
 const http = require('http');
 const net = require('net');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const { hostTurnedAway } = require('../lib/blockpage');
 
 const QA = path.join(__dirname, '..');
+
+// The host's own bot wall: every request is answered with HTTP 403 and the page Hostinger's CDN shows to automated Chrome.
+function wallServer() {
+  const sockets = new Set();
+  const server = http.createServer((req, res) => {
+    res.writeHead(403, { 'content-type': 'text/html; charset=utf-8', server: 'hcdn' });
+    res.end('<!DOCTYPE html><html lang="en-US"><head><title>Just a moment...</title></head><body><h1>Checking your browser before accessing the site.</h1></body></html>');
+  });
+  server.on('connection', (s) => { sockets.add(s); s.on('error', () => {}); s.on('close', () => sockets.delete(s)); });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({
+    base: `http://127.0.0.1:${server.address().port}`,
+    stop: () => new Promise((done) => { for (const s of sockets) s.destroy(); server.close(() => done()); }),
+  })));
+}
 
 // A site that takes every connection and never answers: what the live site looked like from GitHub's machine on 18 Dec 2026.
 function silentServer() {
@@ -58,7 +75,7 @@ function runNode(args, env, limitMs) {
   return new Promise((resolve) => {
     const t0 = Date.now();
     const clean = { ...process.env };
-    for (const k of ['QA_DEADLINE_SECONDS', 'QA_REACH_TRIES', 'QA_REACH_GAP_SECONDS', 'QA_REACH_TIMEOUT_SECONDS', 'QA_RESULTS_DIR', 'GITHUB_EVENT_NAME']) delete clean[k];
+    for (const k of ['QA_DEADLINE_SECONDS', 'QA_REACH_TRIES', 'QA_REACH_GAP_SECONDS', 'QA_REACH_TIMEOUT_SECONDS', 'QA_RESULTS_DIR', 'QA_ASSUME_REAL', 'GITHUB_EVENT_NAME']) delete clean[k];
     const child = spawn(process.execPath, args, { cwd: QA, env: { ...clean, GITHUB_ACTIONS: '', GITHUB_STEP_SUMMARY: '', GITHUB_TOKEN: '', RESEND_KEY: '', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', timedOut = false;
     child.stdout.on('data', (d) => { out += d; });
@@ -79,19 +96,21 @@ module.exports = async function monitor(ctx) {
     const silent = await silentServer(); servers.push(silent);
     const home = await homeOnlyServer(200); servers.push(home);
     const busy = await homeOnlyServer(503); servers.push(busy);
+    const wall = await wallServer(); servers.push(wall);
     const closed = await closedAddress();
-    const d = { silent: dir('silent'), limit: dir('limit'), ok: dir('ok'), busy: dir('busy'), drift: dir('drift'), empty: dir('empty') };
+    const d = { silent: dir('silent'), limit: dir('limit'), ok: dir('ok'), busy: dir('busy'), drift: dir('drift'), empty: dir('empty'), wall: dir('wall') };
     const fast = { QA_REACH_TRIES: '2', QA_REACH_GAP_SECONDS: '1', QA_REACH_TIMEOUT_SECONDS: '2' }; // small settings: the real ones take minutes
     const go = (base, extra, env) => runNode(['run.js', 'live', '--base', base, ...extra], env, 60000);
     // Independent runs, all at once (each uses its own fake site and results folder).
-    const [a, b, c, e, f] = await Promise.all([
+    const [a, b, c, e, f, g] = await Promise.all([
       go(silent.base, [], { ...fast, QA_RESULTS_DIR: d.silent }),
       go(home.base, ['--only', 'reach,drift'], { ...fast, QA_RESULTS_DIR: d.limit, QA_DEADLINE_SECONDS: '6' }),
       go(home.base, ['--only', 'reach'], { ...fast, QA_RESULTS_DIR: d.ok }),
       go(busy.base, ['--only', 'reach'], { ...fast, QA_RESULTS_DIR: d.busy }),
       go(closed, ['--only', 'drift', '--wait-for-deploy', '0.02'], { QA_RESULTS_DIR: d.drift }), // 0.02 minutes: the wait path without its 45-second sleeps
+      go(wall.base, ['--only', 'consent'], { QA_ASSUME_REAL: '1', QA_RESULTS_DIR: d.wall }), // the real live consent check, with the stand-in playing the host that shows "Just a moment..."
     ]);
-    const ra = live(d.silent), rb = live(d.limit), rc = live(d.ok), re = live(d.busy), rf = live(d.drift);
+    const ra = live(d.silent), rb = live(d.limit), rc = live(d.ok), re = live(d.busy), rf = live(d.drift), rg = live(d.wall);
     const sec = (r) => (r ? `exit ${r.code}, ${r.seconds.toFixed(1)} s` : 'no result');
 
     rep.section('Monitor: a site that never answers is reported in seconds, as one clear failure');
@@ -132,6 +151,47 @@ module.exports = async function monitor(ctx) {
     const fText = rf ? rf.failures.map((x) => `${x.label} ${x.detail || ''}`).join(' ') : '';
     rep.ok(f.code === 1 && !!rf && /did not answer within/.test(fText) && fText.includes('did not answer (connection refused)'), 'the drift check says "did not answer" for files the site never answered', fText.slice(0, 200));
     rep.ok(!!rf && !/the deploy did not finish/.test(fText) && !/ differs \(/.test(fText), 'it does not blame the deploy and does not say the files "differ"', fText.slice(0, 200));
+
+    // The host's own bot wall (lib/blockpage.js): "Just a moment... / Checking your browser", HTTP 403. A warning that the browser checks stood down, never a failure.
+    rep.section('Monitor: the host\'s own "Checking your browser" page is a warning, not a failure');
+    const turned = (real, status, title) => hostTurnedAway({ real }, status, title);
+    rep.ok(turned(true, 403, 'Just a moment...') && turned(true, 200, 'Checking your browser before accessing') && !turned(true, 200, 'Her PCOS Journey | For Her Wellbeing'),
+      'on the real site, HTTP 403 or a "Just a moment" / "Checking your browser" title counts as the host turning the browser away, and a normal page does not');
+    rep.ok(!turned(false, 403, 'Just a moment...') && !turned(false, 200, 'Checking your browser'),
+      'on a local copy the same page is never excused (there is no such host there, so it would be a real failure)');
+    rep.ok(!g.timedOut && g.code === 0 && !!rg && rg.failed === 0, 'the live consent check against a host that answers every browser with "Just a moment..." (HTTP 403) does not fail', `${sec(g)}${rg ? `, ${rg.passed} passed, ${rg.failed} failed, ${rg.warned} warned` : ''}`);
+    const warnText = rg && rg.warnings.length ? `${rg.warnings[0].label} ${rg.warnings[0].detail || ''}` : '';
+    rep.ok(!!rg && rg.warned === 1 && /Just a moment/.test(warnText) && /not try to get past it/.test(warnText), 'it says so in one warning, and says that it does not try to get past the page', warnText.slice(0, 200));
+    rep.ok(!!rg && rg.sections.length === 1, 'and it stops there: no page visit is made and judged against a page that is not ours', rg ? rg.sections.map((s) => s.section).join(' | ').slice(0, 200) : 'no result');
+    // The booking check run on its own, and a host that shows a normal page (it must not be excused), in this process with a real browser.
+    let browser = null;
+    try {
+      browser = await require('playwright-core').chromium.launch({ headless: true, channel: process.env.QA_BROWSER_CHANNEL || undefined });
+    } catch (x) {
+      const msg = 'the booking stand-down could not be tried in a browser here (no test browser: set QA_BROWSER_CHANNEL=chrome to use Google Chrome)';
+      if (process.env.CI) rep.fail(msg, String(x.message).split('\n')[0]); else rep.warn(msg);
+    }
+    if (browser) {
+      try {
+        // A report stand-in that only collects rows (the real one would print them and, on GitHub, raise annotations).
+        const standIn = (base) => {
+          const rows = [];
+          const r = { rows, section() {}, ok(c, l, x) { rows.push({ s: c ? 'pass' : 'fail', l, x }); return c; }, warn(l, x) { rows.push({ s: 'warn', l, x }); }, fail(l, x) { rows.push({ s: 'fail', l, x }); } };
+          const o = Object.create(ctx);
+          Object.defineProperty(o, 'real', { value: true }); // `real` is a getter on the context: this stand-in plays the real site's host
+          Object.assign(o, { base, rep: r, hostRefusing: false });
+          return { o, rows };
+        };
+        const B = standIn(wall.base);
+        await require('./booking').browserLive(B.o, browser);
+        rep.ok(B.rows.length === 1 && B.rows[0].s === 'warn' && /did not show the review page/.test(B.rows[0].l), 'the booking check, run on its own, stands down with a warning when the host shows that page', JSON.stringify(B.rows).slice(0, 220));
+        const N = standIn(home.base);
+        const stood = await require('./consent').standDownIfBlocked(N.o);
+        rep.ok(stood === false && !N.o.hostRefusing && N.rows.length === 1 && N.rows[0].s === 'pass', 'a host that shows the browser a normal page is not excused: the checks go on', JSON.stringify(N.rows).slice(0, 220));
+      } finally {
+        await browser.close();
+      }
+    }
   } finally {
     for (const s of servers) { try { await s.stop(); } catch (e) { /* already closed */ } }
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* temp files */ }

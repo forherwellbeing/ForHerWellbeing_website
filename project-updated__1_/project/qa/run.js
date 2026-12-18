@@ -130,6 +130,8 @@ async function localSuite(args) {
         drift: () => require('./checks/drift').once(ctx),
         // Hosted libraries (18 Dec 2026): the journey page's animation library is served from our own server; its two files are pinned, no page loads code from outside.
         vendor: () => require('./checks/vendor')(ctx),
+        // The journey page's first screen at laptop, tablet and phone sizes (18 Dec 2026): nothing overlaps, the button is on the first screen. Does not depend on prices: once per run.
+        layout: () => (i === 0 ? require('./checks/layout')(ctx) : null),
         money: () => require('./checks/money')(ctx),
         // The lead-to-client flow takes about 40 s of real waiting (fast timers) and does not depend on prices: once per run.
         leads: () => (i === 0 ? require('./checks/leads')(ctx) : null),

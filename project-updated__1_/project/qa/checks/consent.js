@@ -14,6 +14,7 @@
 const { pool, sleep } = require('../lib/http');
 const H = require('../lib/html');
 const { scanText } = require('./telugu');
+const { hostTurnedAway } = require('../lib/blockpage');
 
 const short = (arr, n = 5) => arr.slice(0, n).concat(arr.length > n ? ['... +' + (arr.length - n) + ' more'] : []);
 const hostOf = (u) => { try { return new URL(u).hostname; } catch (e) { return ''; } };
@@ -122,9 +123,10 @@ async function visit(browser, ctx, { path, seed = {}, cookies = false, click = n
       defined: { gtag: typeof window.gtag, fbq: typeof window.fbq, clarity: typeof window.clarity, dataLayer: typeof window.dataLayer },
       clarityCalls: window.clarity && window.clarity.q ? JSON.stringify(Array.from(window.clarity.q, (a) => Array.from(a))) : null,
       text: document.body ? document.body.innerText : '',
+      title: document.title || '',
       readyState: document.readyState,
       trackerEntry: performance.getEntriesByType('resource').filter((e) => /fhw-track/.test(e.name)).map((e) => `HTTP ${e.responseStatus || '?'} in ${Math.round(e.duration)} ms`).join(', ') || 'no request recorded',
-    })).catch((e) => { errors.push('could not read the page: ' + e.message); return { tracker: false, banner: false, bannerText: '', stored: null, ver: null, defined: {}, clarityCalls: null, text: '', readyState: '', trackerEntry: '' }; });
+    })).catch((e) => { errors.push('could not read the page: ' + e.message); return { tracker: false, banner: false, bannerText: '', stored: null, ver: null, defined: {}, clarityCalls: null, text: '', title: '', readyState: '', trackerEntry: '' }; });
     const jar = (await context.cookies()).map((c) => c.name);
     return { path, status, ...snap, third, writes, errors, net, slowDown, attempts: 1, earlier: [], clarityCookies: jar.filter((n) => n === '_clck' || n === '_clsk') };
   } finally {
@@ -205,6 +207,9 @@ async function matrix(ctx, { states, pages, label, gentle = false }) {
   const { rep, expect } = ctx;
   const trackerSrc = (await ctx.page('/js/fhw-track.js')).text;
   const ver = (/CLARITY_CONSENT\s*=\s*'([^']+)'/.exec(trackerSrc) || [])[1];
+  // Until 18 Dec 2026 this first row had no heading of its own and showed up under the previous check's last section (the section below is only named once the
+  // crawl has counted its visits).
+  rep.section(`Consent (${label}): the tracker script stores an OK under a version of the wording`);
   rep.ok(!!ver && /fhw_consent_v/.test(trackerSrc), 'js/fhw-track.js stores an OK under a version of the wording (fhw_consent_v)', ver || 'no CLARITY_CONSENT found');
   if (!ver) return;
   const all = STATES(ver);
@@ -398,8 +403,30 @@ async function local(ctx, { full }) {
   }
 }
 
+// Does the host turn the test browser away with its own bot wall (lib/blockpage.js)? One light visit to the home page, made first on the real site. If it does, nothing
+// a browser could say about the pages is worth judging today: say so once, stop asking (ctx.hostRefusing, which the booking and hosted-library checks also honour, so
+// they stand down too) and do not try to get past it. On a local copy there is no such host, so this does nothing there. Any other outcome (a refusal to slow down, an
+// error, a slow answer) is NOT judged here: the page visits below retry and report those as they always did.
+async function standDownIfBlocked(ctx) {
+  if (!ctx.real) return false;
+  const { rep } = ctx;
+  const browser = await launch();
+  let v;
+  try { v = await visit(browser, ctx, { path: '/', gentle: true }); } finally { await browser.close(); }
+  if (hostTurnedAway(ctx, v.status, v.title)) {
+    ctx.hostRefusing = true;
+    rep.warn(`the host showed the test browser its own "${(v.title || 'Checking your browser').slice(0, 40)}" page (HTTP ${v.status}), so the cookie banner, the booking window and the page animations were not tried in a browser today`,
+      'The checks do not try to get past it. The pages themselves were still read and checked with plain requests (pages, seo, telugu, noprice, security and the file comparison).');
+    return true;
+  }
+  if (v.status === 200) rep.ok(true, 'the host shows the home page to the test browser (it is not turned away)');
+  return false;
+}
+
 async function live(ctx) {
   const { rep } = ctx;
+  rep.section('Consent (live): the host lets the test browser in');
+  if (await standDownIfBlocked(ctx)) return;
   if (!ctx.sitemap.length) await ctx.loadSitemap();
   const pages = pagePaths(ctx, ['/404.html', '/te/404.html', '/owner']);
   const res = await matrix(ctx, { states: ['none', 'essential'], pages, label: 'live site: no choice and "Essential only", every page', gentle: true });
@@ -409,4 +436,4 @@ async function live(ctx) {
   if (res) await disclosure(ctx, res.bannerTexts);
 }
 
-module.exports = { local, live, nameOf };
+module.exports = { local, live, nameOf, standDownIfBlocked };

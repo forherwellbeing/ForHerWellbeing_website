@@ -5,6 +5,13 @@ const H = require('../lib/html');
 const { pool } = require('../lib/http');
 
 const short = (arr, n = 6) => arr.slice(0, n).concat(arr.length > n ? ['... +' + (arr.length - n) + ' more'] : []);
+// A page's <meta> tags as { name-or-property: content } (lower-cased names; the last one wins).
+function metaOf(html) {
+  const m = {};
+  for (const t of String(html).matchAll(/<meta\b[^>]*>/gi)) { const a = H.attrsOf(t[0]); const k = (a.property || a.name || '').toLowerCase(); if (k && a.content !== undefined) m[k] = a.content.trim(); }
+  return m;
+}
+const own200 = (got) => got.filter(({ r }) => r.status === 200);
 
 // One address from a page, resolved against that page. Returns a path on this site, or null when it points elsewhere or is not a page.
 function localPath(href, pagePath, ctx) {
@@ -66,6 +73,25 @@ module.exports = async function pages(ctx) {
   rep.ok(noMeta.length === 0, 'every page has a title and a meta description', short(noMeta));
   rep.ok(badJson.length === 0, 'every JSON data block on every page is valid (Ask-us panel, structured data)', short(badJson, 4));
 
+  // Every page can be shared (the card that WhatsApp, LinkedIn, Facebook and X show) and read by a search engine (its own structured data). Added 18 Dec 2026, after the
+  // hand-written journey page was found with neither and nothing noticed. The card must name this page's own address and a picture on this site (the pictures are
+  // fetched with the others below), and the structured data must describe a WebPage at that address.
+  const noCard = [], noSchema = [];
+  const ownHost = new URL(ctx.expect.canonicalHost).host;
+  for (const { e, r } of own200(got)) {
+    const m = metaOf(r.text);
+    const miss = [];
+    for (const k of ['og:title', 'og:description', 'twitter:card']) if (!m[k]) miss.push(k);
+    if (m['og:url'] !== e.loc) miss.push(`og:url is ${m['og:url'] || 'missing'}, not ${e.loc}`);
+    let img = null; try { img = new URL(m['og:image'] || '', e.loc); } catch (x) { /* shown as missing below */ }
+    if (!img || img.host !== ownHost) miss.push('og:image (a picture on this site)');
+    if (miss.length) noCard.push(`${e.path}: ${miss.join(', ')}`);
+    const nodes = H.jsonBlocks(r.text).flatMap((b) => (b.parsed ? (Array.isArray(b.parsed['@graph']) ? b.parsed['@graph'] : [b.parsed]) : []));
+    if (!nodes.some((n) => n && n['@type'] === 'WebPage' && n.url === e.loc)) noSchema.push(e.path);
+  }
+  rep.ok(noCard.length === 0, 'every page has its share card (title, description, its own address, a picture on this site, card type)', short(noCard, 4));
+  rep.ok(noSchema.length === 0, 'every page has structured data that describes a WebPage at its own address', short(noSchema));
+
   // Unknown addresses must say 404 (not 200) in English and Telugu: a page that answers 200 for anything gets indexed as junk.
   for (const p of ['/__fhw-qa-404-probe', '/te/__fhw-qa-404-probe']) {
     const r = await ctx.page(p);
@@ -80,6 +106,7 @@ module.exports = async function pages(ctx) {
     for (const s of H.scriptSrcs(r.text)) add(need, localPath(s, e.path, ctx), e.path);
     for (const s of H.stylesheetHrefs(r.text)) add(need, localPath(s, e.path, ctx), e.path);
     for (const s of H.imageSrcs(r.text)) add(pics, localPath(s, e.path, ctx), e.path);
+    add(pics, localPath(metaOf(r.text)['og:image'], e.path, ctx), e.path); // the share-card picture
     for (const s of H.anchorHrefs(r.text)) add(anchors, localPath(s.split('#')[0], e.path, ctx), e.path);
   }
   const needBad = (await pool([...need.keys()], 6, async (p) => ({ p, r: await ctx.page(p) }))).filter(({ r }) => r.status !== 200);

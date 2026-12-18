@@ -7,7 +7,14 @@
 <meta name="claude:search" content="A scroll-animated story page for a women's health website. A reader scrolls through six chapters of one woman's journey with PCOS, each with a short science animation video and an animated diagram, ending in a three-step plan and a price ladder. Long-scroll landing page in plum and cream with serif headlines.">
 
 <link rel="canonical" href="https://www.forherwellbeing.com/journey.html">
-<meta property="og:image" content="https://www.forherwellbeing.com/img/og.jpg">
+<meta name="theme-color" content="#3B1530">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta property="og:type" content="website"><meta property="og:site_name" content="For Her Wellbeing">
+<meta property="og:title" content="Her PCOS Journey | For Her Wellbeing"><meta property="og:description" content="A PCOS journey, explained by a scientist: from being told to just lose weight, to understanding her body and managing it with Indian home food, alongside her doctor.">
+<meta property="og:url" content="https://www.forherwellbeing.com/journey.html"><meta property="og:image" content="https://www.forherwellbeing.com/img/og.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_IN">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Her PCOS Journey | For Her Wellbeing"><meta name="twitter:description" content="A PCOS journey, explained by a scientist: from being told to just lose weight, to understanding her body and managing it with Indian home food, alongside her doctor."><meta name="twitter:image" content="https://www.forherwellbeing.com/img/og.jpg">
+<link rel="icon" type="image/png" href="img/fhw-logo.png"><link rel="apple-touch-icon" href="img/fhw-logo.png">
 <meta name="description" content="A PCOS journey, explained by a scientist: from being told to just lose weight, to understanding her body and managing it with Indian home food, alongside her doctor.">
 <style>
 @font-face{font-family:Playfair;src:url(fonts/PlayfairDisplay-400.woff2) format("woff2");font-weight:400;font-display:swap}
@@ -159,12 +166,19 @@ footer img{width:56px;margin:0 auto 12px}
   .ladder .tier.main{order:3}
   .ladder .tier:first-child{border:2px solid var(--plum)}
 }
+/* Laptop screens (wide but short, like 1366x768 or 1280x720): the headline follows the screen height as well as the width, and the content keeps clear of the "Scroll" cue.
+   Until 18 Dec 2026 the button and the footnote ran under the cue on these screens. */
+@media (min-width:700px) and (max-height:940px){
+  .hero{padding-top:92px;padding-bottom:118px}
+  .hero h1{font-size:clamp(40px,min(7.2vw,10.4svh),92px);margin:12px 0 16px}
+  .hero p.lead{margin-bottom:22px}
+}
 @media (prefers-reduced-motion:reduce){
   *{animation:none!important;transition:none!important}
   html{scroll-behavior:auto}
 }
 </style>
-<style>:root{--berry:#9C3D63}
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "Organization", "@id": "https://www.forherwellbeing.com/#org", "name": "For Her Wellbeing", "url": "https://www.forherwellbeing.com/", "logo": "https://www.forherwellbeing.com/img/fhw-logo.png", "sameAs": ["https://www.linkedin.com/company/for-her-wellbeing/", "https://www.instagram.com/for_her_wellbeing/", "https://www.youtube.com/@forherwellbeing", "https://x.com/ForHerWellbeing"], "description": "Online women's health and nutrition coaching in English and Telugu, founded by Dr Raga Deepthi Ediga (PhD Pediatric Metabolism, Heidelberg, Germany).", "areaServed": ["India", "Worldwide (online)"], "knowsLanguage": ["English", "Telugu"], "knowsAbout": ["PCOS", "Insulin resistance", "Weight and metabolic health", "Hormonal health", "Fertility nutrition", "Indian home food", "Women's health"], "contactPoint": {"@type": "ContactPoint", "telephone": "+91-9987462349", "contactType": "customer support", "availableLanguage": ["English", "Telugu"]}, "founder": {"@id": "https://www.forherwellbeing.com/about.html#person"}}, {"@type": "WebSite", "@id": "https://www.forherwellbeing.com/#site", "url": "https://www.forherwellbeing.com/", "name": "For Her Wellbeing", "inLanguage": ["en-IN", "te-IN"], "publisher": {"@id": "https://www.forherwellbeing.com/#org"}}, {"@type": "WebPage", "url": "https://www.forherwellbeing.com/journey.html", "name": "Her PCOS Journey | For Her Wellbeing", "description": "A PCOS journey, explained by a scientist: from being told to just lose weight, to understanding her body and managing it with Indian home food, alongside her doctor.", "inLanguage": "en-IN", "isPartOf": {"@id": "https://www.forherwellbeing.com/#site"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://www.forherwellbeing.com/"}, {"@type": "ListItem", "position": 2, "name": "Her PCOS journey", "item": "https://www.forherwellbeing.com/journey.html"}]}]}</script><style>:root{--berry:#9C3D63}
 .pz{display:inline-flex;align-items:center;gap:6px;padding:1px 10px;border-radius:999px;background:rgba(201,136,48,.16);border:1px dashed rgba(201,136,48,.7);cursor:pointer;vertical-align:baseline;line-height:1.3}
 .pz>span{filter:blur(6px);user-select:none;transition:filter .35s}
 .pz::after{content:"Tap to see price";font:600 11px Inter,sans-serif;letter-spacing:.04em;color:var(--berry);white-space:nowrap}
@@ -447,7 +461,9 @@ footer img{width:56px;margin:0 auto 12px}
   var h1 = document.getElementById('heroTitle');
   h1.innerHTML = h1.innerHTML.replace(/(<em>.*?<\/em>|[^\s<]+)/g, '<span class="word">$1</span>');
   gsap.from('#heroTitle .word', {yPercent: 110, opacity: 0, duration: 1, ease: 'power4.out', stagger: 0.06, delay: 0.15});
-  gsap.from('.hero .reveal', {y: 24, opacity: 0, duration: 0.9, ease: 'power3.out', stagger: 0.12, delay: 0.5});
+  // clearProps: the hero button has a CSS transition on transform (its hover lift). Without this, the entrance tween read its end position wrongly and left the button
+  // 24px too low for good (on top of the footnote on desktop, 4px from it on phones). Clearing the inline transform at the end puts it where the layout says, and the hover lift works again.
+  gsap.from('.hero .reveal', {y: 24, opacity: 0, duration: 0.9, ease: 'power3.out', stagger: 0.12, delay: 0.5, clearProps: 'transform'});
   gsap.to('.orb.a', {y: 140, scrollTrigger: {trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true}});
   gsap.to('.orb.b', {y: -120, scrollTrigger: {trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true}});
   gsap.to('.hero .inner', {y: -80, opacity: 0.2, scrollTrigger: {trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true}});

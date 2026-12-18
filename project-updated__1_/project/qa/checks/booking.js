@@ -11,6 +11,7 @@
 //     script is fetched while the order is being made. A browser: Playwright's own, or QA_BROWSER_CHANNEL=chrome for Google Chrome.
 const H = require('../lib/html');
 const { start } = require('../lib/localserver');
+const { hostTurnedAway } = require('../lib/blockpage');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const short = (arr, n = 5) => arr.slice(0, n).concat(arr.length > n ? ['... +' + (arr.length - n) + ' more'] : []);
@@ -139,9 +140,10 @@ async function newPage(browser, ctx, { viewport, mobile, timing, userAgent, stub
 }
 
 async function visit(page, ctx, path) {
-  await page.goto(ctx.base + path, { waitUntil: 'load' });
+  const resp = await page.goto(ctx.base + path, { waitUntil: 'load' });
   const essential = page.locator('button:has-text("Essential only"), button:has-text("అవసరమైనవి మాత్రమే")').first();
   if (await essential.count()) await essential.click({ timeout: 2000 }).catch(() => {});
+  return resp;
 }
 const overlayOpen = (page, ms = 4000) => page.waitForSelector('.co-overlay:not([hidden]) #coTitle:not(:empty)', { timeout: ms }).then(() => true, () => false);
 const text = async (page, sel) => ((await page.locator(sel).first().textContent().catch(() => '')) || '').trim();
@@ -427,7 +429,14 @@ async function browserLive(ctx, browser) {
   const ua = `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/${browser.version()} Safari/537.36 FHW-QA-Watch/1.0 (automatic website check; read-only GET requests)`;
   const { page, context } = await newPage(browser, ctx, { userAgent: ua, stub: false });
   try {
-    await visit(page, ctx, '/review.html');
+    const resp = await visit(page, ctx, '/review.html');
+    // The host's own bot wall (lib/blockpage.js) says nothing about our page. This check does not try to get past it: it stands down for the day, as the consent
+    // check does for the whole run (that check sets ctx.hostRefusing first; this covers a run of the booking check on its own).
+    const title = await page.title().catch(() => '');
+    if (hostTurnedAway(ctx, resp && resp.status(), title)) {
+      rep.warn(`the host did not show the review page to the test browser (HTTP ${resp ? resp.status() : '?'}${title ? `, "${title.slice(0, 60)}"` : ''}), so the booking window was not opened in a browser today`);
+      return;
+    }
     await page.click('header .btn.small');
     const open = await overlayOpen(page, 8000);
     rep.ok(open && /Root Plate Review/i.test(await text(page, '#coTitle')) && new RegExp(`Pay ₹${Number(price).toLocaleString('en-IN')} securely`).test(await text(page, '.co-pay')), 'on the live site the top-right "Book your review" opens the booking window with the plan and the price', `${await text(page, '#coTitle')} | ${await text(page, '.co-pay')}`);
@@ -458,3 +467,5 @@ module.exports = async function booking(ctx) {
     await browser.close();
   }
 };
+
+module.exports.browserLive = browserLive; // for the monitor test (checks/monitor.js)

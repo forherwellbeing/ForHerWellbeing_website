@@ -12,6 +12,7 @@
 const crypto = require('crypto');
 const H = require('../lib/html');
 const { pool } = require('../lib/http');
+const { hostTurnedAway } = require('../lib/blockpage');
 
 const short = (arr, n = 5) => arr.slice(0, n).concat(arr.length > n ? ['... +' + (arr.length - n) + ' more'] : []);
 const SLOW_DOWN = new Set([429, 502, 503, 504]);
@@ -107,7 +108,7 @@ async function browserPart(ctx) {
     // Hostinger's CDN can ask a browser to slow down (429, 5xx) or show it a "Checking your browser" page (HTTP 403) that our own server never
     // sends. That says nothing about our page. This check does not try to get past it: on the real site it stands down for the day (the file
     // checks above have already run), and a local copy has no such host, so there it counts as a failure.
-    if (resp && (SLOW_DOWN.has(resp.status()) || (ctx.real && (resp.status() === 403 || /just a moment|checking your browser/i.test(title))))) {
+    if (resp && (SLOW_DOWN.has(resp.status()) || hostTurnedAway(ctx, resp.status(), title))) {
       rep.warn(`the host did not show the journey page to the test browser (HTTP ${resp.status()}${title ? `, "${title.slice(0, 60)}"` : ''}), so it was not tried in a browser today`);
       return;
     }
@@ -122,6 +123,18 @@ async function browserPart(ctx) {
     const atTop = await scaleX();
     rep.ok(!!st.gsap && !!st.trigger && st.gsap === st.trigger, 'in the browser GSAP and ScrollTrigger are both loaded (same version)', `gsap ${st.gsap}, ScrollTrigger ${st.trigger}`);
     rep.ok(st.words >= 3, 'the hero headline animates in (the page script found GSAP and ran its animations)', `${st.words} words wrapped`);
+    // The entrance animation must finish where the layout put things. Until 18 Dec 2026 it left the "Begin her journey" button 24 px too low for good, on top of its
+    // footnote (the button has a CSS transition on transform, which fought the animation). These two rows need neither fonts nor a screen size, so they also run on the
+    // real site; the sizes (laptop, phone) are tried by checks/layout.js on the local copy.
+    await page.waitForFunction(() => { const n = document.querySelector('.hero .note'); return !!n && getComputedStyle(n).opacity === '1'; }, null, { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(600); // the button's own 0.2 s transition has finished
+    const hero = await page.evaluate(() => {
+      const b = document.querySelector('.hero .btn.reveal'), n = document.querySelector('.hero .note');
+      if (!b || !n) return null;
+      return { transform: getComputedStyle(b).transform, gap: n.getBoundingClientRect().top - b.getBoundingClientRect().bottom };
+    });
+    rep.ok(!!hero && (hero.transform === 'none' || hero.transform === 'matrix(1, 0, 0, 1, 0, 0)'), 'the hero button ends its entrance animation where the layout puts it (no shift left behind)', hero ? hero.transform : 'no hero button or footnote found');
+    rep.ok(!!hero && hero.gap >= 0, 'the hero button does not sit on top of its footnote', hero ? `${Math.round(hero.gap)} px apart` : 'no hero button or footnote found');
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     const reached = await page.waitForFunction(`${RAIL} > 0.9`, null, { timeout: 6000 }).then(() => true, () => false);
     const atEnd = await scaleX();

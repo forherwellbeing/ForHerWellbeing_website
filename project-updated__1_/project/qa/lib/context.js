@@ -41,8 +41,10 @@ class Context {
 
   get sitemapPaths() { return this.sitemap.map((e) => e.path); }
 
-  // true when the base is a real https site (secure-address checks only make sense there)
-  get real() { return /^https:\/\//.test(this.base); }
+  // true when the base is a real https site (secure-address checks only make sense there).
+  // QA_ASSUME_REAL=1 is for the monitor test only (checks/monitor.js): it lets a stand-in host on this machine play the real site's host, so that the code for
+  // "the host turned the browser away" can be run end to end. It is never set in the workflow.
+  get real() { return process.env.QA_ASSUME_REAL === '1' || /^https:\/\//.test(this.base); }
 
   // The folder the server serves the normal pages from right now: site/ before the price rise, site-2027/ from it.
   htmlDir() { return path.join(this.projectDir, this.pricing === 'founding' ? 'site-2027' : 'site'); }
