@@ -284,6 +284,9 @@ function isRateLimited(ip) {
 // swaps the correct code for a single-use token -> /api/contact requires that token.
 // Everything is kept in memory: a server restart just means people ask for a new code.
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// An email address is at most 254 characters, and that is checked BEFORE the pattern: on a very long value the pattern is slow (a 97 KB value
+// made of dots held the whole server for 5 seconds, so one request could freeze the site). Use isEmail() everywhere, never EMAIL_PATTERN alone.
+const isEmail = (v) => { const s = String(v == null ? '' : v); return s.length <= 254 && EMAIL_PATTERN.test(s); };
 const CODE_TTL_MS = 10 * 60 * 1000; // a code is valid for 10 minutes
 const CODE_RESEND_MS = 60 * 1000; // wait 60s before asking for another code
 const CODE_MAX_ATTEMPTS = 5; // wrong guesses allowed per code
@@ -350,7 +353,7 @@ app.post('/api/verify-email/send', async (req, res) => {
     }
 
     const email = normalizeEmail(req.body && req.body.email);
-    if (!EMAIL_PATTERN.test(email) || email.length > 200) {
+    if (!isEmail(email) || email.length > 200) {
       return res.status(400).json({ ok: false, error: 'Please provide a valid email address.' });
     }
 
@@ -462,7 +465,7 @@ app.post('/api/contact', async (req, res) => {
       return res.status(400).json({ ok: false, error: 'Please tick the consent box so we can reply to you.' });
     }
 
-    if (!EMAIL_PATTERN.test(String(email))) {
+    if (!isEmail(email)) {
       return res.status(400).json({ ok: false, error: 'Please provide a valid email address.' });
     }
 
@@ -530,13 +533,16 @@ app.post('/api/lead', async (req, res) => {
     if (website) return res.json({ ok: true, url: GUIDES['pcos-starter-guide'].path }); // honeypot
     const g = GUIDES[guide] || GUIDES['pcos-starter-guide'];
     if (!name || !email) return res.status(400).json({ ok: false, error: 'Please add your name and email.' });
-    if (!EMAIL_PATTERN.test(String(email))) return res.status(400).json({ ok: false, error: 'Please check your email address.' });
+    if (!isEmail(email)) return res.status(400).json({ ok: false, error: 'Please check your email address.' });
     if (!consent) return res.status(400).json({ ok: false, error: 'Please tick the consent box to get the guide.' });
+    // The guide goes to whatever address is typed, so one person must not be able to use up the day's email allowance (receipts and alerts share it):
+    // at most GUIDE_MAILS_PER_HOUR guide emails an hour (10 unless the setting says otherwise), from everyone together.
+    if (guideBudgetSpent()) return res.status(429).json({ ok: false, error: 'We are getting a lot of requests right now. Please try again in an hour, or message us on WhatsApp.' });
     const lead = {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
-      name: String(name).trim().slice(0, 120),
+      name: clip(name, 120),
       email: String(email).trim().slice(0, 200),
-      phone: phone ? String(phone).trim().slice(0, 40) : '',
+      phone: phone ? clip(phone, 40) : '',
       guide: g.name,
       ...sourceFields(req.body),
       consentAt: new Date().toISOString(),
@@ -551,7 +557,7 @@ app.post('/api/lead', async (req, res) => {
       process.env.NOTIFY_EMAIL ? sendEmail({ to: process.env.NOTIFY_EMAIL, subject: `Guide download: ${lead.name}`, replyTo: lead.email,
         text: `Name: ${lead.name}\nEmail: ${lead.email}\nWhatsApp: ${lead.phone || '-'}\nGuide: ${lead.guide}\nSource: ${sourceLine(lead)}\nTime: ${lead.submittedAt}` }) : null,
       sendEmail({ to: lead.email, subject: `Your ${g.name} from For Her Wellbeing`,
-        text: `Hi ${lead.name},\n\nThank you for your interest. Here is your guide:\n${link}\n(PDF: ${link}pcos-starter-guide.pdf)\n\nIf you would like help applying it, message us on WhatsApp at +91 9987462349 or book a 45-minute call: ${site}/contact.html\n\nFor Her Wellbeing\nNutrition and lifestyle coaching. Not a substitute for medical diagnosis or treatment.` }),
+        text: `Hi ${firstName(lead.name)},\n\nThank you for your interest. Here is your guide:\n${link}\n(PDF: ${link}pcos-starter-guide.pdf)\n\nIf you would like help applying it, message us on WhatsApp at +91 9987462349 or book a 45-minute call: ${site}/contact.html\n\nFor Her Wellbeing\nNutrition and lifestyle coaching. Not a substitute for medical diagnosis or treatment.` }),
     ]).catch((e) => console.warn('[lead] email failed:', e.message));
     emit('lead.guide', lead);
     zoho.syncInquiry({ name: lead.name, email: lead.email, phone: lead.phone, interest: 'Free guide: ' + lead.guide, message: '', submittedAt: lead.submittedAt, source: lead.source, sourceDetail: lead.sourceDetail, heard: lead.heard, heardDetail: lead.heardDetail })
@@ -572,6 +578,18 @@ const normalisePhone = leads.normalisePhone;
 const INTAKE_FILE = path.join(DATA_DIR, 'intake.json');
 if (!fs.existsSync(INTAKE_FILE)) fs.writeFileSync(INTAKE_FILE, '[]', 'utf-8');
 const clip = (v, n) => (v == null ? '' : String(v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n));
+// The first name only, letters only. A name typed into the guide form is put at the top of an email to a stranger, so it must not carry links or messages.
+const firstName = (n) => String(n || '').trim().split(/\s+/)[0].replace(/[^\p{L}\p{M}'’-]/gu, '').slice(0, 40) || 'there';
+// Guide emails an hour, everyone together (see /api/lead). Each one is two emails (the woman and the owner) and the free Resend plan allows 100 a day, in total.
+const GUIDE_MAILS_PER_HOUR = Math.max(1, Number(process.env.GUIDE_MAILS_PER_HOUR) || 10);
+const guideMailLog = [];
+function guideBudgetSpent() {
+  const now = Date.now();
+  while (guideMailLog.length && now - guideMailLog[0] > 3600e3) guideMailLog.shift();
+  if (guideMailLog.length >= GUIDE_MAILS_PER_HOUR) return true;
+  guideMailLog.push(now);
+  return false;
+}
 
 function pruneIntake() {
   const all = readJson(INTAKE_FILE, []);
@@ -655,7 +673,7 @@ app.post('/api/checkin', (req, res) => {
     const rec = {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
       studyId: research ? 'S' + crypto.randomBytes(6).toString('hex') : null,
-      name, phone, email: EMAIL_PATTERN.test(String(b.email || '')) ? clip(b.email, 200) : '',
+      name, phone, email: isEmail(b.email || '') ? clip(b.email, 200) : '',
       city: clip(b.city, 60), goal: clip(b.goal, 300), ...answers,
       consentCare: true, consentResearch: research, consentAt: now, policy: DATA_POLICY_VERSION,
       page: clip(b.page, 120), ...sourceFields(b), submittedAt: now,
@@ -760,7 +778,7 @@ app.post('/api/admin/erase', (req, res) => {
   const phone = normalisePhone(req.body && req.body.phone);
   const email = normalizeEmail(req.body && req.body.email);
   if (!phone && !email) return res.status(400).json({ ok: false, error: 'Send a phone or an email.' });
-  const hit = (r) => (phone && r.phone === phone) || (email && normalizeEmail(r.email) === email);
+  const hit = (r) => (phone && normalisePhone(r.phone) === phone) || (email && normalizeEmail(r.email) === email); // a phone typed with spaces in an older record still matches
   const removed = {};
   const phones = new Set(phone ? [phone] : []); // her number, and any number on the rows her email removes
   const studyIds = readJson(CHECKIN_FILE, []).filter(hit).map((r) => r.studyId).filter(Boolean);
@@ -1312,7 +1330,7 @@ app.post('/api/orders', async (req, res) => {
     if (!name || !email || !phone) {
       return res.status(400).json({ ok: false, error: 'Name, email and phone are required.' });
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email))) {
+    if (!isEmail(email)) {
       return res.status(400).json({ ok: false, error: 'Please provide a valid email address.' });
     }
     const cleanPhone = normalisePhone(phone);

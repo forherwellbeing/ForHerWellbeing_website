@@ -111,6 +111,8 @@ async function localSuite(args) {
         money: () => require('./checks/money')(ctx),
         // The lead-to-client flow takes about 40 s of real waiting (fast timers) and does not depend on prices: once per run.
         leads: () => (i === 0 ? require('./checks/leads')(ctx) : null),
+        // Forms, windows and hostile input (phone rule, a huge email value, check-in and "Ask us" when things go wrong, keyboard focus): does not depend on prices, once per run.
+        forms: () => (i === 0 ? require('./checks/forms')(ctx) : null),
         consent: () => require('./checks/consent').local(ctx, { full: i === 0 }),
       };
       for (const [name, fn] of Object.entries(checks)) await run(rep, name, fn, args.only);

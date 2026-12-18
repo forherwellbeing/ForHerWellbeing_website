@@ -198,13 +198,19 @@ function sourceOf(rec) {
   return resolveSource(r);
 }
 
-// ---- The same phone rule as the website forms: Indian mobiles may be typed bare; numbers from abroad need a country code ----
+// ---- The same phone rule as the website forms (site.js and checkout.js; a QA check keeps the three in step) ----
+// Indian mobiles may be typed bare; numbers from abroad need a country code. India is 91 and then exactly ten digits starting 6 to 9.
+// A trunk 0 typed after the code (+91 098765 43210) is dropped; any other number that starts with 91 has a digit missing or added: refused.
+// A number that starts with 0 has no country code (07700 900123 is a UK mobile, 022 2345 6789 a landline): refused rather than guessed to be
+// Indian, because a wrong number reaches a stranger.
 function normalisePhone(raw) {
   const s = String(raw || '').trim();
   let d = s.replace(/\D/g, '');
   if (/^[6-9]\d{9}$/.test(d)) return '+91' + d;
-  if (/^(91|0)[6-9]\d{9}$/.test(d)) return '+91' + d.slice(-10);
+  if (/^91[6-9]\d{9}$/.test(d)) return '+91' + d.slice(-10);
   if (s.startsWith('00')) d = d.slice(2);
+  if (d.startsWith('91')) return /^910?[6-9]\d{9}$/.test(d) ? '+91' + d.slice(-10) : null;
+  if (d.startsWith('0')) return null;
   if ((s.startsWith('+') || s.startsWith('00') || d.length >= 11) && d.length >= 8 && d.length <= 15) return '+' + d;
   return null;
 }
@@ -283,7 +289,8 @@ function buildPeople(data) {
   const add = (kind, at, x, extra) => {
     const t = Date.parse(at);
     if (!Number.isFinite(t)) return;
-    const phone = normalisePhone(x.phone), email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(x.email || '').trim()) ? String(x.email).trim().toLowerCase() : '';
+    const em = String(x.email || '').trim();
+    const phone = normalisePhone(x.phone), email = em.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em) ? em.toLowerCase() : ''; // length first: the pattern is slow on a very long value
     const src = sourceOf(x), a = attrOf(x);
     ev.push({ kind, t, name: String(x.name || '').trim(), phone: phone || '', email, src, ad: adInfo(x, src), utm: { s: str(a.s), m: str(a.m), c: str(a.c), t: str(a.t) },
       code: codeInfo(x.code) ? str(x.code).toUpperCase() : '', city: x.city ? cleanCity(x.city) : '', heard: HEARD.includes(x.heard) ? x.heard : '', ...(extra || {}) });

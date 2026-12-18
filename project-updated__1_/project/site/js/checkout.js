@@ -127,12 +127,17 @@
   var overlay, form, errEl, payBtn;
 
   function inr(rupees) { return '₹' + Number(rupees).toLocaleString('en-IN'); }
-  // Same rule as the server: Indian mobiles may be typed bare; numbers from abroad need a country code.
+  // Same rule as the server and as site.js (a QA check keeps the three in step): Indian mobiles may be typed bare; numbers from abroad need a country code.
+  // India is 91 and then exactly ten digits starting 6 to 9; a trunk 0 typed after the code (+91 098765 43210) is dropped, and any other number that
+  // starts with 91 has a digit missing or added, so it is refused and she is asked to check it. A number that starts with 0 has no country code
+  // (07700 900123 is a UK mobile, 022 2345 6789 a landline): it is refused rather than guessed to be Indian, because a wrong number reaches a stranger.
   function cleanPhone(raw) {
     var s = String(raw || '').trim(), d = s.replace(/\D/g, '');
     if (/^[6-9]\d{9}$/.test(d)) return '+91' + d;
-    if (/^(91|0)[6-9]\d{9}$/.test(d)) return '+91' + d.slice(-10);
+    if (/^91[6-9]\d{9}$/.test(d)) return '+91' + d.slice(-10);
     if (s.indexOf('00') === 0) d = d.slice(2);
+    if (d.indexOf('91') === 0) return /^910?[6-9]\d{9}$/.test(d) ? '+91' + d.slice(-10) : null;
+    if (d.indexOf('0') === 0) return null;
     if ((s.charAt(0) === '+' || s.indexOf('00') === 0 || d.length >= 11) && d.length >= 8 && d.length <= 15) return '+' + d;
     return null;
   }
@@ -328,11 +333,14 @@
     return rzpLoading;
   }
 
+  var opener = null; // the button she pressed: focus goes back to it when the window closes
   function close() {
     if (busy) return;
     clearTimeout(slowTimer); clearTimeout(orderSlowTimer); hideSlow();
     overlay.hidden = true;
     document.body.style.overflow = '';
+    if (opener && opener.focus) { try { opener.focus(); } catch (e) { /* the button is gone */ } }
+    opener = null;
   }
 
   // Optional "How did you hear about us?", only when the owner has switched it on (the server says so in /api/plans). Wording is on the page (#heardData).
@@ -352,6 +360,7 @@
 
   function open(planId) {
     ensureDom();
+    if (overlay.hidden) opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null; // not on a "Try again" that re-opens it
     clearError(); hideSlow();
     clearTimeout(slowTimer);
     wanted = planId;
@@ -555,7 +564,19 @@
     });
     overlay.querySelector('.co-close').addEventListener('click', close);
     overlay.addEventListener('mousedown', function (e) { if (e.target === overlay) close(); });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !overlay.hidden) close(); });
+    document.addEventListener('keydown', function (e) {
+      if (overlay.hidden) return;
+      if (e.key === 'Escape') { close(); return; }
+      if (e.key !== 'Tab') return;
+      // The window is a dialog: Tab stays inside it. Without this, Tab walks off into the page hidden behind it.
+      var items = [].filter.call(overlay.querySelectorAll('a[href],button,input,select,textarea,[tabindex]'), function (el) {
+        return !el.disabled && el.tabIndex >= 0 && el.offsetWidth + el.offsetHeight > 0;
+      });
+      if (!items.length) { e.preventDefault(); return; }
+      var first = items[0], last = items[items.length - 1], at = document.activeElement;
+      if (!overlay.contains(at) || (e.shiftKey && at === first)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+      else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
+    });
   }
 
   // styles for the buttons must exist before the modal is ever opened

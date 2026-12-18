@@ -1,10 +1,15 @@
 /* For Her Wellbeing: menu, videos in view, share copy. No tracking here (fhw-track.js does that after consent). */
-/* Indian mobiles may be typed bare; numbers from abroad need a country code. Same rule as the server. */
+/* Indian mobiles may be typed bare; numbers from abroad need a country code. Same rule as the server and as checkout.js (a QA check keeps the three in step).
+   India is 91 and then exactly ten digits starting 6 to 9. A trunk 0 typed after the code (+91 098765 43210) is dropped; any other number that
+   starts with 91 has a digit missing or added, so it is refused and she is asked to check it. A number that starts with 0 has no country code
+   (07700 900123 is a UK mobile, 022 2345 6789 a landline): it is refused rather than guessed to be Indian, because a wrong number reaches a stranger. */
 function fhwPhone(raw) {
   const s = String(raw || '').trim(); let d = s.replace(/\D/g, '');
   if (/^[6-9]\d{9}$/.test(d)) return '+91' + d;
-  if (/^(91|0)[6-9]\d{9}$/.test(d)) return '+91' + d.slice(-10);
+  if (/^91[6-9]\d{9}$/.test(d)) return '+91' + d.slice(-10);
   if (s.startsWith('00')) d = d.slice(2);
+  if (d.startsWith('91')) return /^910?[6-9]\d{9}$/.test(d) ? '+91' + d.slice(-10) : null;
+  if (d.startsWith('0')) return null;
   if ((s.startsWith('+') || s.startsWith('00') || d.length >= 11) && d.length >= 8 && d.length <= 15) return '+' + d;
   return null;
 }
@@ -96,10 +101,18 @@ const fhwHeard = (() => {
         if (f.website.value) return;
         me = { name: f.name.value.trim().slice(0, 80), phone, age: +f.age.value, city: f.city.value.trim().slice(0, 60), concern: +f.concern.value, lang: +f.lang.value };
         try { localStorage.setItem('fhwIntake', JSON.stringify(me)); } catch (_) {}
-        fetch('/api/intake', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...me, ageBand: B.ages[me.age], concernText: B.concerns[me.concern], language: B.langs[me.lang], consent: true, page: location.pathname,
-            attr: fhwAttr(), heard: f.heard ? f.heard.value : '', heardDetail: f.heardDetail ? f.heardDetail.value.trim().slice(0, 80) : '' }) }).catch(() => {});
-        if (window.fhwTrack) fhwTrack('Lead', { content_name: 'intake' }); // never send the health concern to ad platforms
+        // Under 18: nothing goes to us or to an ad platform. The next screen asks her to have a parent message us, as the privacy policy promises.
+        if (me.age !== 0) {
+          const payload = JSON.stringify({ ...me, ageBand: B.ages[me.age], concernText: B.concerns[me.concern], language: B.langs[me.lang], consent: true, page: location.pathname,
+            attr: fhwAttr(), heard: f.heard ? f.heard.value : '', heardDetail: f.heardDetail ? f.heardDetail.value.trim().slice(0, 80) : '' });
+          // If the connection or the server fails, try once more a few seconds later, so her details are not lost without a word (window.fhwFormTiming.retry lets a test shorten the wait).
+          const retryMs = (window.fhwFormTiming && window.fhwFormTiming.retry) || 4000;
+          const sendIntake = tries => fetch('/api/intake', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload })
+            .then(r => { if (r.status >= 500) throw new Error('server'); })
+            .catch(() => { if (tries > 0) setTimeout(() => sendIntake(tries - 1), retryMs); });
+          sendIntake(1);
+          if (window.fhwTrack) fhwTrack('Lead', { content_name: 'intake' }); // never send the health concern to ad platforms
+        }
         next();
       });
     }
@@ -121,6 +134,15 @@ const fhwHeard = (() => {
     panel.querySelector('.botx').addEventListener('click', close);
     panel.addEventListener('click', ev => { if (ev.target === panel) close(); });
     addEventListener('keydown', ev => { if (ev.key === 'Escape' && !panel.hidden) close(); });
+    // The panel is a dialog: Tab stays inside it. Without this, Tab walks off into the page hidden behind it.
+    addEventListener('keydown', ev => {
+      if (ev.key !== 'Tab' || panel.hidden) return;
+      const items = [...panel.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex]')].filter(el => !el.disabled && el.tabIndex >= 0 && el.offsetWidth + el.offsetHeight > 0);
+      if (!items.length) return ev.preventDefault();
+      const first = items[0], last = items[items.length - 1], at = document.activeElement;
+      if (!panel.contains(at) || (ev.shiftKey && at === first)) { ev.preventDefault(); (ev.shiftKey ? last : first).focus(); }
+      else if (!ev.shiftKey && at === last) { ev.preventDefault(); first.focus(); }
+    });
   }
 }
 
@@ -205,13 +227,21 @@ document.querySelectorAll('.tvframe').forEach(fr => {
       if (!d.consentCare) return say(f.dataset.eConsent);
       d.attr = fhwAttr();
       send.disabled = true;
-      fetch('/api/checkin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) }).then(r => r.json()).then(r => {
-        if (!r.ok) throw new Error(r.error || '');
-        const done = document.querySelector('.cdone'); f.hidden = true; done.hidden = false;
-        if (r.onSugarMedicine) done.querySelector('.csafe').hidden = false;
-        if (window.fhwTrack) fhwTrack('Lead', { content_name: 'checkin' }); // never the answers
-        done.scrollIntoView({ block: 'start' });
-      }).catch(e => { send.disabled = false; say((e && e.message && !/fetch/i.test(e.message) && e.message) || f.dataset.eSend); });
+      // A slow or broken connection must never leave Send stuck, or show her a programmer's error: after 30 seconds we stop waiting, and anything
+      // that is not our own answer (a gateway page, a dropped connection) gets the plain message (window.fhwFormTiming.giveUp lets a test shorten the wait).
+      const giveUp = (window.fhwFormTiming && window.fhwFormTiming.giveUp) || 30000;
+      const ctl = window.AbortController ? new AbortController() : null, timer = setTimeout(() => { if (ctl) ctl.abort(); }, giveUp);
+      const stop = m => { clearTimeout(timer); send.disabled = false; say(m || f.dataset.eSend); };
+      fetch('/api/checkin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d), signal: ctl ? ctl.signal : undefined })
+        .then(r => r.json().catch(() => null))
+        .then(r => {
+          if (!r || !r.ok) return stop(r && r.error);
+          clearTimeout(timer);
+          const done = document.querySelector('.cdone'); f.hidden = true; done.hidden = false;
+          if (r.onSugarMedicine) done.querySelector('.csafe').hidden = false;
+          if (window.fhwTrack) fhwTrack('Lead', { content_name: 'checkin' }); // never the answers
+          done.scrollIntoView({ block: 'start' });
+        }).catch(() => stop());
     });
   }
 }
