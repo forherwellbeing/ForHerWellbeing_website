@@ -42,9 +42,13 @@
     { "host": "checkout.razorpay.com", "tool": "Razorpay", "names": ["Razorpay"] }
   ],
 
-  "_thirdPartyAllowedBeforeConsent": "Third-party requests that are known and allowed before any choice. Anything else a page requests from outside forherwellbeing.com before consent fails the check.",
-  "thirdPartyAllowedBeforeConsent": [
-    { "host": "cdnjs.cloudflare.com", "pages": ["/journey.html"], "why": "The animation library (GSAP) on the journey page. Not an analytics tool. Hosting the two files on our own server would remove this request." }
+  "_thirdPartyAllowedBeforeConsent": "Third-party requests that are known and allowed before any choice. Anything else a page requests from outside forherwellbeing.com before consent fails the check. EMPTY ON PURPOSE since 18 Dec 2026: the journey page's animation library (GSAP) used to be allowed here (host cdnjs.cloudflare.com, page /journey.html) and is now served from our own server (see vendorFiles). Add an entry only for a request that is truly needed before a choice, with a reason.",
+  "thirdPartyAllowedBeforeConsent": [],
+
+  "_vendorFiles": "Other companies' code that we serve from our own server, kept byte for byte as published (checks/vendor.js). The check fails if a served copy differs from the sha512 or size here, if the page that uses it does not load it from our own address, or if any page loads a script or style sheet from another company's server. List the files in the order the page must load them (GSAP first, then ScrollTrigger). The sha512 values are the ones cdnjs lists for version 3.12.5 (https://api.cdnjs.com/libraries/gsap/3.12.5?fields=sri); the downloaded files matched them on 18 Dec 2026. Licence: GreenSock Standard License, https://gsap.com/standard-license (the notice is the first comment in each file, so the files must stay unchanged). To update on purpose: download the new version from cdnjs, compare it with the sha512 cdnjs lists, then change this list, the files in website-build/site-src/vendor/ and the build together.",
+  "vendorFiles": [
+    { "path": "/js/gsap.min.js", "name": "GSAP 3.12.5", "sha512": "7eHRwcbYkK4d9g/6tD/mhkf++eoTHwpNM9woBxtPUBWm67zeAfFC+HrdoE2GanKeocly/VxeLvIqwvCdk7qScg==", "bytes": 72214, "usedBy": ["/journey.html"] },
+    { "path": "/js/ScrollTrigger.min.js", "name": "GSAP ScrollTrigger 3.12.5", "sha512": "onMTRKJBKz8M1TnqqDuGBlowlH0ohFzMXYRNebz+yOcc5TQr/zAKsthzhuv0hiyUKEiQEQXEynnXCvNTOk50dg==", "bytes": 43380, "usedBy": ["/journey.html"] }
   ],
 
   "_healthMustBeTrue": "Switches that are on today and must stay on. /api/health?strict=1 itself answers 503 when payments or the receipt sender stop; these add the rest.",

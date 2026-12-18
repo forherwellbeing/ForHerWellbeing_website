@@ -71,6 +71,7 @@ async function liveSuite(args) {
       health: () => require('./checks/health')(ctx),
       security: () => require('./checks/security')(ctx),
       consent: () => require('./checks/consent').live(ctx),
+      vendor: () => require('./checks/vendor')(ctx), // after consent: its one browser visit stands down when the host is refusing visits
       booking: () => require('./checks/booking')(ctx), // after consent: it stands down when the host is refusing visits
     };
     for (const [name, fn] of Object.entries(checks)) await run(rep, name, fn, args.only);
@@ -108,6 +109,8 @@ async function localSuite(args) {
         booking: () => require('./checks/booking')(ctx),
         security: () => require('./checks/security')(ctx),
         drift: () => require('./checks/drift').once(ctx),
+        // Hosted libraries (18 Dec 2026): the journey page's animation library is served from our own server; its two files are pinned, no page loads code from outside.
+        vendor: () => require('./checks/vendor')(ctx),
         money: () => require('./checks/money')(ctx),
         // The lead-to-client flow takes about 40 s of real waiting (fast timers) and does not depend on prices: once per run.
         leads: () => (i === 0 ? require('./checks/leads')(ctx) : null),

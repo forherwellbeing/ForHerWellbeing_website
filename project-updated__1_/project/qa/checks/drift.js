@@ -24,7 +24,7 @@ function repoFileFor(ctx, p) {
 
 function targets(ctx) {
   const pages = ctx.sitemapPaths;
-  const files = ['/js/site.js', '/js/checkout.js', '/js/fhw-track.js', '/css/site.css', '/llms.txt', '/robots.txt', '/sitemap.xml', '/privacy-policy.html', '/te/privacy-policy.html', '/guides/pcos-starter-guide/', '/guides/pcos-starter-guide/pcos-starter-guide.pdf'];
+  const files = ['/js/site.js', '/js/checkout.js', '/js/fhw-track.js', '/js/gsap.min.js', '/js/ScrollTrigger.min.js', '/css/site.css', '/llms.txt', '/robots.txt', '/sitemap.xml', '/privacy-policy.html', '/te/privacy-policy.html', '/guides/pcos-starter-guide/', '/guides/pcos-starter-guide/pcos-starter-guide.pdf'];
   return [...new Set(pages.concat(files))];
 }
 
