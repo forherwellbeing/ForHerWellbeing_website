@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { get, pool, sleep } = require('../lib/http');
+const { plain } = require('../lib/reach');
 
 const short = (arr, n = 6) => arr.slice(0, n).concat(arr.length > n ? ['... +' + (arr.length - n) + ' more'] : []);
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
@@ -28,18 +29,28 @@ function targets(ctx) {
   return [...new Set(pages.concat(files))];
 }
 
-// Compares the given request paths with the repository. Returns [{ p, why }] for every path that differs.
+// Compares the given request paths with the repository. Returns [{ p, why, silent }] for every path that differs. silent: true means the file was never
+// compared because the site gave no answer (a timeout, a refused connection), which is NOT the same as a file that differs (18 Dec 2026: the log used to
+// say "13 files still differ" when a blocked check machine had simply got no answers).
 async function compare(ctx, paths) {
   const out = await pool(paths, 6, async (p) => {
     const file = repoFileFor(ctx, p);
     if (!file) return { p, why: 'no such file in this repository' };
     const live = await get(ctx.base + p, { retries: 1 });
-    if (live.status !== 200) return { p, why: `the site answers ${live.status || live.error}` };
+    if (live.status === 0) return { p, silent: true, why: `did not answer (${plain(live.error)})` };
+    if (live.status !== 200) return { p, why: `the site answered HTTP ${live.status}` };
     const mine = fs.readFileSync(file);
     if (sha(mine) !== live.sha256) return { p, why: `differs (site ${live.buf.length} bytes ${live.sha256.slice(0, 8)}, repository ${mine.length} bytes ${sha(mine).slice(0, 8)})` };
     return null;
   });
   return out.filter(Boolean);
+}
+
+// "3 file(s) on the live site differ from this repository, 2 did not answer": says which kind it is.
+function describe(diffs) {
+  const quiet = diffs.filter((d) => d.silent).length;
+  const differ = diffs.length - quiet;
+  return [differ ? `${differ} file(s) on the live site differ from this repository` : '', quiet ? `${quiet} file(s) did not answer` : ''].filter(Boolean).join(', ');
 }
 
 async function report(ctx, diffs, total, what) {
@@ -72,13 +83,20 @@ async function waitForDeploy(ctx, minutes) {
     if (!diffs.length) { if (todo !== all) { todo = all; continue; } break; }
     todo = diffs.map((d) => d.p);
     if (Date.now() > deadline) break;
-    console.log(`   ${diffs.length} file(s) on the live site still differ from this repository (pass ${passes}); the deploy may still be running, waiting 45 s`);
+    console.log(`   ${describe(diffs)} (pass ${passes}); the deploy may still be running, waiting 45 s`);
     await sleep(45000);
   }
   if (diffs.length) { // a last full pass so the report names everything that is different, not only the stragglers
     diffs = await compare(ctx, all);
   }
-  await report(ctx, diffs, all.length, `the live site${diffs.length ? ` (still different after ${minutes} minutes: the deploy did not finish, or the site was changed by hand)` : ''}`);
+  // Name the cause: files that differ mean the deploy did not finish (or the site was changed by hand); files that did not answer mean the site or the network was silent.
+  const quiet = diffs.filter((d) => d.silent).length;
+  const differ = diffs.length - quiet;
+  const note = !diffs.length ? ''
+    : differ && quiet ? ` (after ${minutes} minutes ${differ} still differ, so the deploy did not finish or the site was changed by hand, and ${quiet} did not answer)`
+    : quiet ? ` (${quiet} of ${all.length} files did not answer within ${minutes} minutes: the site or the network was silent, which is not a deploy problem)`
+    : ` (still different after ${minutes} minutes: the deploy did not finish, or the site was changed by hand)`;
+  await report(ctx, diffs, all.length, `the live site${note}`);
 }
 
 module.exports = { once, waitForDeploy, repoFileFor };

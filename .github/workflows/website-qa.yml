@@ -76,6 +76,9 @@ jobs:
         run: npx playwright-core install --with-deps chromium
         working-directory: ${{ env.PROJECT }}/qa
       - name: Run the code checks
+        # The checks stop themselves after 14 minutes with a clear failure (run.js). This limit only catches a process that hangs: a step that times out is a FAILURE,
+        # while the job's own limit would show as "cancelled", which the alert step reads as "a newer run replaced it" (that is how a silent live site went unreported on 18 Dec 2026).
+        timeout-minutes: 16
         run: node run.js local ${{ github.event_name == 'workflow_dispatch' && inputs.self_test != 'none' && format('--self-test {0}', inputs.self_test) || '' }}
         working-directory: ${{ env.PROJECT }}/qa
       - name: Self-test only - the checks must have run to the end (a crash would look like a planted fault being found)
@@ -102,7 +105,10 @@ jobs:
     name: The live site (read-only GET requests)
     if: github.repository_owner == 'forherwellbeing2025-design' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The last backstop only. The checks stop themselves earlier (run.js: the deploy wait plus 6 minutes, and a site that gives no answer at all is reported within about
+    # 4 minutes), and each step below has its own limit, so a stuck step ends as a FAILURE and the owner is told. It was 30 minutes when a blocked check machine ran into it,
+    # the job showed as "cancelled", and nobody was told. Worst case here: set-up 3 + first look 21 + wait 5 + second look 6 = 35 minutes.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7 # the live pages are compared with the files in this commit
       - uses: actions/setup-node@v7
@@ -128,6 +134,7 @@ jobs:
       - name: Check the live site
         id: first
         continue-on-error: true # a first failure is looked at again below before anyone is told
+        timeout-minutes: 21 # run.js stops itself at the deploy wait + 6 minutes with a clear failure; a hung process ends here, as a failure
         # After a push, Hostinger needs about two minutes to deploy: wait up to 12 minutes for the live files to equal this commit.
         # In a self-test the same live-site checks are pointed at a local copy broken on purpose; the real site is not contacted.
         run: node run.js live ${{ github.event_name == 'workflow_dispatch' && inputs.self_test != 'none' && format('--self-test {0}', inputs.self_test) || github.event_name == 'push' && '--wait-for-deploy 12' || '' }}
@@ -144,6 +151,7 @@ jobs:
         working-directory: ${{ env.PROJECT }}/qa
       - name: Look again in 5 minutes (a short outage or a slow deploy should not raise an alarm)
         id: again
+        timeout-minutes: 15 # 5 minutes of waiting, then the same checks with their own 6-minute limit
         if: steps.first.outcome == 'failure' && (github.event_name != 'workflow_dispatch' || inputs.self_test == 'none')
         run: |
           echo "::warning::The first look at the live site found problems (see the step above). Looking again in 5 minutes."

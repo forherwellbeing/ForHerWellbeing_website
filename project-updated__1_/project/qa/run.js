@@ -12,6 +12,12 @@
 //
 // Exit code 0 = everything passed (warnings allowed), 1 = something failed, 2 = bad command line.
 // Results: qa/results/<suite>.json (and the GitHub run summary page when run in GitHub Actions).
+//
+// A run always ENDS (added 18 Dec 2026). The live suite first checks that the site answers at all (checks/reach.js); when it gives no answer the other
+// checks are skipped. And every run has a time limit of its own (the live suite: the deploy wait plus 6 minutes, the local suite 14 minutes): when it is
+// reached the run stops with a clear failure and keeps the results so far. Before this, a site that went silent made the job run into GitHub's own limit,
+// GitHub called the job "cancelled", and "cancelled" was read as "a newer run replaced it", so nobody was told. QA_DEADLINE_SECONDS replaces the limit.
+// QA_RESULTS_DIR writes the results somewhere else (the monitor test runs this runner as a child and must not touch the real results).
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -19,7 +25,11 @@ const { Report } = require('./lib/report');
 const { Context, EXPECT, expectedPricing } = require('./lib/context');
 
 const PROJECT_DIR = path.resolve(__dirname, '..');
-const RESULTS_DIR = path.join(__dirname, 'results');
+const RESULTS_DIR = process.env.QA_RESULTS_DIR || path.join(__dirname, 'results');
+
+// What the time limit needs to know when it fires: the recorder of the suite that is running and the name of the check that is running.
+let activeReport = null;
+let currentCheck = '';
 
 function parseArgs(argv) {
   const a = { suite: argv[0], only: null, base: null, waitForDeploy: 0, selfTest: null, modes: ['year-end', 'founding'] };
@@ -38,6 +48,7 @@ function parseArgs(argv) {
 // Runs one check. A check that crashes counts as a failure: a silent skip must never look like a pass.
 async function run(rep, name, fn, only) {
   if (only && !only.includes(name)) return;
+  currentCheck = name;
   const t0 = Date.now();
   try { await fn(); } catch (e) {
     rep.section('Check crashed: ' + name);
@@ -48,6 +59,7 @@ async function run(rep, name, fn, only) {
 
 async function liveSuite(args) {
   const rep = new Report(args.selfTest ? `Self-test: the live-site checks against a broken copy (${args.selfTest})` : 'Live site (read-only)');
+  activeReport = rep;
   let base = (args.base || EXPECT.liveBase).replace(/\/$/, '');
   let projectDir = PROJECT_DIR, server = null, tmp = null;
   if (args.selfTest) {
@@ -63,6 +75,7 @@ async function liveSuite(args) {
     const ctx = new Context({ rep, base, kind: 'live', projectDir, pricing: expectedPricing() });
     console.log(`Live site check of ${base}, pricing mode expected today: ${ctx.pricing}. GET requests only.`);
     const checks = {
+      reach: () => require('./checks/reach')(ctx), // first: when the site gives no answer at all, ctx.silent is set and the rest are skipped (they could only time out)
       drift: () => require('./checks/drift').waitForDeploy(ctx, args.waitForDeploy),
       pages: () => require('./checks/pages')(ctx),
       seo: () => require('./checks/seo')(ctx),
@@ -74,7 +87,12 @@ async function liveSuite(args) {
       vendor: () => require('./checks/vendor')(ctx), // after consent: its one browser visit stands down when the host is refusing visits
       booking: () => require('./checks/booking')(ctx), // after consent: it stands down when the host is refusing visits
     };
-    for (const [name, fn] of Object.entries(checks)) await run(rep, name, fn, args.only);
+    const skipped = [];
+    for (const [name, fn] of Object.entries(checks)) {
+      if (ctx.silent) { if (!args.only || args.only.includes(name)) skipped.push(name); continue; }
+      await run(rep, name, fn, args.only);
+    }
+    if (skipped.length) console.log(`\nThe live site gave no answer, so these checks were not run: ${skipped.join(', ')}.`);
   } finally {
     if (server) await server.stop();
     if (tmp) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* temp files */ } }
@@ -84,6 +102,7 @@ async function liveSuite(args) {
 
 async function localSuite(args) {
   const rep = new Report(args.selfTest ? `Self-test: broken copy (${args.selfTest})` : 'This commit (local copy, stand-in payments)');
+  activeReport = rep;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fhw-qa-'));
   let projectDir = PROJECT_DIR;
   if (args.selfTest) {
@@ -118,6 +137,8 @@ async function localSuite(args) {
         forms: () => (i === 0 ? require('./checks/forms')(ctx) : null),
         // The email allowance guard (18 Dec 2026): alert emails pause before the day's free allowance is gone, payments never do, and Resend's own refusals are believed. Its own servers; does not depend on prices: once per run.
         emailguard: () => (i === 0 ? require('./checks/emailguard')(ctx) : null),
+        // The monitor itself (18 Dec 2026): a site that never answers is reported in seconds as one clear failure, the owner is told (a cancelled job on the daily watch too), a run that cannot finish stops itself. Its own fake sites and child runs; once per run.
+        monitor: () => (i === 0 ? require('./checks/monitor')(ctx) : null),
         consent: () => require('./checks/consent').local(ctx, { full: i === 0 }),
       };
       for (const [name, fn] of Object.entries(checks)) await run(rep, name, fn, args.only);
@@ -132,13 +153,8 @@ async function localSuite(args) {
   return rep;
 }
 
-(async () => {
-  const args = parseArgs(process.argv.slice(2));
-  if (args.suite !== 'live' && args.suite !== 'local') {
-    console.error('Usage: node qa/run.js live|local [options]   (see the top of qa/run.js)');
-    process.exit(2);
-  }
-  const rep = args.suite === 'live' ? await liveSuite(args) : await localSuite(args);
+// Saves the results, prints the summary and ends the process: exit code 0 when nothing failed, 1 otherwise.
+function finish(rep, args) {
   const file = (args.selfTest ? 'selftest-' + args.suite + '-' + args.selfTest : args.suite);
   rep.save(RESULTS_DIR, file);
   const j = rep.toJSON();
@@ -148,4 +164,31 @@ async function localSuite(args) {
     for (const f of j.failures) console.log(` - ${f.section}: ${f.label}${f.detail ? ' -> ' + f.detail : ''}`);
   }
   process.exit(j.failed ? 1 : 0);
+}
+
+// The run's own time limit (see the top of this file). The timer is deliberately NOT unref'd: a promise that never settles, with nothing else
+// holding Node open, would otherwise let the process end quietly with exit code 0, which would look like a pass.
+function startTimeLimit(args) {
+  const env = Number(process.env.QA_DEADLINE_SECONDS);
+  const seconds = process.env.QA_DEADLINE_SECONDS && Number.isFinite(env) && env > 0 ? env : (args.suite === 'live' ? (args.waitForDeploy + 6) * 60 : 14 * 60);
+  return setTimeout(() => {
+    const limit = seconds >= 120 ? `${Math.round(seconds / 60)} minutes` : `${Math.round(seconds)} seconds`;
+    console.log(`\nTIME LIMIT: the ${args.suite} checks did not finish within ${limit}. Stopping now and keeping the results so far.`);
+    if (!activeReport) process.exit(1);
+    activeReport.section('Time limit: the checks must finish in time');
+    activeReport.fail(`the ${args.suite} check did not finish within ${limit}`,
+      `It was stopped while running "${currentCheck || 'a set-up step'}", so the checks after it did not run. A site that stops answering part-way through is the usual cause; everything checked before that point is in the results.`);
+    finish(activeReport, args);
+  }, seconds * 1000);
+}
+
+(async () => {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.suite !== 'live' && args.suite !== 'local') {
+    console.error('Usage: node qa/run.js live|local [options]   (see the top of qa/run.js)');
+    process.exit(2);
+  }
+  startTimeLimit(args);
+  const rep = args.suite === 'live' ? await liveSuite(args) : await localSuite(args);
+  finish(rep, args);
 })().catch((e) => { console.error('The QA runner itself crashed:', e); process.exit(1); });

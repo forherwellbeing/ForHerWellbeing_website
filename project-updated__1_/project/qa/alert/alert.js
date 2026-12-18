@@ -10,6 +10,8 @@
 //   2. A GITHUB ISSUE titled "Website QA is failing": opened on the first failure, commented on by every later failing run, closed by
 //      the first green run. It needs nothing but the workflow's own built-in token.
 // --dry-run (used by the self-test) prints what would be sent and sends nothing.
+// A job that was CANCELLED counts as a failure too, except in a push or a pull request run, where a newer run replaces (cancels) the older one. The daily watch and
+// a run started by hand are never replaced, so a cancelled job there ran out of time or was stopped, and the owner is told (see REPLACEABLE below).
 const fs = require('fs');
 const path = require('path');
 
@@ -40,20 +42,32 @@ function readResults(job) {
   return out;
 }
 
-const failedJobs = Object.keys(STATUS).filter((j) => STATUS[j] === 'failure');
+// "cancelled" means "a newer run replaced this one" only where the workflow cancels older runs: a push or a pull request. The daily watch and a run started by
+// hand are never replaced, so for them "cancelled" means a time limit ran out or a person stopped the job, and the owner must be told. (18 Dec 2026: a live check
+// that ran into GitHub's 30-minute limit was read as "replaced" and raised no alert, while the website host was turning the check machine away.)
+const REPLACEABLE = event === 'push' || event === 'pull_request';
+const failedJobs = Object.keys(STATUS).filter((j) => STATUS[j] === 'failure' || (STATUS[j] === 'cancelled' && !REPLACEABLE));
 const cancelled = Object.values(STATUS).includes('cancelled');
 
+// A short reading, in plain words, of the two failures that mean "the check could not see the site", so the owner knows what to do first.
+const HINT_SILENT = 'What this usually means: the check machine got no answer from forherwellbeing.com. Either the site is down, or the website host is turning GitHub\'s machine away for a while (that happened on 18 Dec 2026 for about 35 minutes, while the site was fine for everyone else). Open forherwellbeing.com on your phone. If it opens, nothing is wrong with the site: on the run page press "Re-run jobs" and then "Re-run failed jobs" in an hour or so, or just wait for the next daily check at 07:17. If it does not open, tell Claude "the website is down" with the run link.';
+const HINT_SLOW = 'What this usually means: the check ran out of time, most often because the site stopped answering part-way through (the run page shows which step it was in). Open forherwellbeing.com on your phone. If it opens, press "Re-run jobs" and then "Re-run failed jobs" on the run page in a while.';
+
 function compose() {
-  const lines = [], md = [];
+  const lines = [], md = [], allFailures = [];
   let count = 0, first = '';
   for (const job of failedJobs) {
     const results = readResults(job);
     const failures = results.flatMap((r) => r.failures);
+    allFailures.push(...failures);
     lines.push(job);
     md.push(`**${job}**`, '');
     if (!failures.length) {
-      const note = 'The job failed before its checks produced a result (a set-up step such as installing packages, or a crash). Open the run to see why.';
-      lines.push('  - ' + note); md.push('- ' + note); count += 1; if (!first) first = 'a job failed before its checks ran';
+      const stopped = STATUS[job] === 'cancelled';
+      const note = stopped
+        ? 'The job was stopped before it finished: it ran past its time limit (most often because the live site stopped answering), or somebody cancelled it. Open the run to see where it stopped.'
+        : 'The job failed before its checks produced a result (a set-up step such as installing packages, or a crash). Open the run to see why.';
+      lines.push('  - ' + note); md.push('- ' + note); count += 1; if (!first) first = stopped ? 'a job was stopped before it finished' : 'a job failed before its checks ran';
     }
     for (const f of failures.slice(0, 25)) {
       const detail = f.detail ? ` (${f.detail.replace(/\s+/g, ' ').slice(0, 220)})` : '';
@@ -64,6 +78,9 @@ function compose() {
     if (failures.length > 25) { lines.push(`  ... and ${failures.length - 25} more (see the run)`); md.push(`- ... and ${failures.length - 25} more (see the run)`); count += failures.length - 25; }
     lines.push(''); md.push('');
   }
+  const hints = [];
+  if (allFailures.some((f) => /did not answer/i.test(f.label))) hints.push(HINT_SILENT);
+  else if (allFailures.some((f) => /did not finish/i.test(f.label)) || failedJobs.some((j) => STATUS[j] === 'cancelled')) hints.push(HINT_SLOW);
   const subject = `FHW website check FAILED (${count} problem${count === 1 ? '' : 's'}): ${first}`.slice(0, 120);
   const text = [
     'The automatic check of the For Her Wellbeing website found a problem.',
@@ -72,10 +89,11 @@ function compose() {
     `The run: ${RUN_URL}`,
     '',
     'What failed:', '', ...lines,
+    ...hints.flatMap((h) => [h, '']),
     'The check only reports; it changes nothing on the site. To look into it, open the run above and read the red lines, or tell Claude "the website QA is red" with that link.',
     'When a later run is green again you get no email; the "Website QA is failing" issue on GitHub is closed.',
   ].join('\n');
-  const issue = [`Found ${when} by ${what}. [Open the run](${RUN_URL}).`, '', ...md, 'The check only reports; it changes nothing on the site. This issue closes by itself when a run is green again.'].join('\n');
+  const issue = [`Found ${when} by ${what}. [Open the run](${RUN_URL}).`, '', ...md, ...hints.flatMap((h) => [h, '']), 'The check only reports; it changes nothing on the site. This issue closes by itself when a run is green again.'].join('\n');
   return { subject, text, issue };
 }
 
