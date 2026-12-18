@@ -50,6 +50,8 @@ async function shareAsset(route, url, cache) {
 }
 const recoveredOf = (rows, name) => rows.filter((r) => !r.v.slowDown.length && r.v.earlier.some((e) => e.slow.length)).map((r) => `${name(r)}: ${r.v.earlier.filter((e) => e.slow.length).map((e) => describeSlow(e.slow[0])).join(' | ')}`);
 const hostIn = (host, list) => list.some((d) => host === d || host.endsWith('.' + d));
+// The cookies Google Analytics and the Meta Pixel set on our own address after an OK; js/fhw-track.js deletes them again without an OK (added 18 Dec 2026).
+const ANALYTICS_COOKIE = /^(_ga(_.+)?|_gid|_gat(_.+)?|_fbp|_fbc)$/;
 
 // The name of a page as the rules see it: "/te/pcos.html" -> "pcos", "/" and "/te/" -> "index".
 const nameOf = (p) => {
@@ -64,7 +66,7 @@ async function launch() {
 
 // One visit: a fresh browser profile, a stored choice (or none), optionally a click on the banner. Returns what happened.
 // gentle: the real site is asked for as little as possible, and the checker says who it is (checkerUserAgent, shareAsset).
-async function visit(browser, ctx, { path, seed = {}, cookies = false, click = null, wantBanner = false, gentle = false }) {
+async function visit(browser, ctx, { path, seed = {}, cookies = false, click = null, wantBanner = false, gentle = false, reset = null }) {
   const own = new Set([new URL(ctx.base).hostname]);
   const prod = new URL(ctx.expect.canonicalHost).hostname;
   const context = await browser.newContext({ viewport: { width: 1000, height: 700 }, locale: 'en-IN', serviceWorkers: 'block', ...(gentle ? { userAgent: checkerUserAgent(browser) } : {}) });
@@ -86,8 +88,11 @@ async function visit(browser, ctx, { path, seed = {}, cookies = false, click = n
       third.push({ url, host, type: req.resourceType() });
       return route.abort('blockedbyclient');
     });
-    if (Object.keys(seed).length) await context.addInitScript((s) => { try { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } }, seed);
-    if (cookies) await context.addCookies([{ name: '_clck', value: 'abc', url: ctx.base }, { name: '_clsk', value: 'def', url: ctx.base }]);
+    // The seeded choice is stored once per tab (the marker lives in sessionStorage, which a reload keeps): the "Privacy choices" link reloads the page, and the visitor's
+    // stored choice must not come back from the checker's own start-up script.
+    if (Object.keys(seed).length) await context.addInitScript((s) => { try { if (sessionStorage.getItem('__qa_seeded')) return; sessionStorage.setItem('__qa_seeded', '1'); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } }, seed);
+    if (cookies) await context.addCookies([{ name: '_clck', value: 'abc', url: ctx.base }, { name: '_clsk', value: 'def', url: ctx.base },
+      { name: '_ga', value: 'GA1.1.111111111.1766000000', url: ctx.base }, { name: '_ga_EBB2FHVPTY', value: 'GS1.1.1766000000.1.0.1766000000.0', url: ctx.base }, { name: '_fbp', value: 'fb.1.1766000000000.222222222', url: ctx.base }]);
     const page = await context.newPage();
     page.on('pageerror', (e) => errors.push(String((e && e.message) || e)));
     // Why a script or style sheet of the site itself did not arrive (kept only to explain a failure, never a failure on its own).
@@ -115,9 +120,27 @@ async function visit(browser, ctx, { path, seed = {}, cookies = false, click = n
       const b = page.locator('#fhw-cookie .' + click);
       if (await b.count()) { await b.first().click(); await page.waitForTimeout(300); } else errors.push('no banner button .' + click);
     }
+    // The "Privacy choices" link in the footer brings the choice box back (the page reloads). reset 'only' stops there; 'essential' then presses "Essential only".
+    // afterReset: every outside address asked for after the link was pressed (before it, a visit that already said OK asks for Google and Meta, and those are blocked).
+    let afterReset = null;
+    if (reset) {
+      const mark = third.length;
+      const link = page.locator('a[data-fhw-choices]');
+      if (await link.count()) {
+        await Promise.all([page.waitForNavigation({ waitUntil: 'load', timeout: 10000 }).catch(() => {}), link.first().click()]);
+        await page.waitForSelector('#fhw-cookie', { timeout: 4000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        if (reset === 'essential') {
+          const b = page.locator('#fhw-cookie .n');
+          if (await b.count()) { await b.first().click(); await page.waitForTimeout(300); } else errors.push('no banner button .n after the "Privacy choices" link');
+        }
+        afterReset = third.slice(mark);
+      } else errors.push('no "Privacy choices" link on the page');
+    }
     const snap = await page.evaluate(() => ({
       tracker: [...document.scripts].some((s) => /fhw-track\.js/.test(s.getAttribute('src') || '')),
       banner: !!document.getElementById('fhw-cookie'),
+      choicesLink: (function () { var a = document.querySelector('a[data-fhw-choices]'); return a ? a.textContent.trim() : null; })(),
       bannerText: document.getElementById('fhw-cookie') ? document.getElementById('fhw-cookie').innerText : '',
       stored: localStorage.getItem('fhw_cookie'), ver: localStorage.getItem('fhw_consent_v'),
       defined: { gtag: typeof window.gtag, fbq: typeof window.fbq, clarity: typeof window.clarity, dataLayer: typeof window.dataLayer },
@@ -133,7 +156,7 @@ async function visit(browser, ctx, { path, seed = {}, cookies = false, click = n
       trackerEntry: performance.getEntriesByType('resource').filter((e) => /fhw-track/.test(e.name)).map((e) => `HTTP ${e.responseStatus || '?'} in ${Math.round(e.duration)} ms`).join(', ') || 'no request recorded',
     })).catch((e) => { errors.push('could not read the page: ' + e.message); return { tracker: false, banner: false, bannerText: '', stored: null, ver: null, defined: {}, clarityCalls: null, ids: { gtagConfig: [], fbqInit: [] }, text: '', title: '', readyState: '', trackerEntry: '' }; });
     const jar = (await context.cookies()).map((c) => c.name);
-    return { path, status, ...snap, third, writes, errors, net, slowDown, attempts: 1, earlier: [], clarityCookies: jar.filter((n) => n === '_clck' || n === '_clsk') };
+    return { path, status, ...snap, third, writes, errors, net, slowDown, attempts: 1, earlier: [], clarityCookies: jar.filter((n) => n === '_clck' || n === '_clsk'), analyticsCookies: jar.filter((n) => ANALYTICS_COOKIE.test(n)), afterReset };
   } finally {
     await context.close();
   }
@@ -144,7 +167,7 @@ async function visit(browser, ctx, { path, seed = {}, cookies = false, click = n
 //   - the host answered 429 or 502/503/504 (see SLOW_DOWN): wait first, 8 s then 16 s or what the host asked for, and make every worker wait with it.
 // A visit that fails on every try still fails, and one that needed a retry is reported as a warning so that it stays visible.
 async function visitWithRetry(browser, ctx, opts, { expectBanner = true } = {}) { // opts: what visit() takes
-  const bannerMissing = (v) => expectBanner && v.tracker && (opts.click ? v.errors.some((e) => e.startsWith('no banner button')) : !v.banner);
+  const bannerMissing = (v) => expectBanner && v.tracker && (opts.click || opts.reset === 'essential' ? v.errors.some((e) => e.startsWith('no banner button')) : !v.banner);
   // The host has refused for longer than the budget allows: it is left alone for the rest of the crawl instead of being asked again and again.
   if (ctx.hostRefusing) return { path: opts.path, skipped: true, status: 0, slowDown: [], third: [], writes: [], errors: [], net: [], attempts: 0, earlier: [], tracker: false, banner: false, bannerText: '', clarityCookies: [] };
   const tries = [];
@@ -249,8 +272,13 @@ async function matrix(ctx, { states, pages, label, gentle = false }) {
       if (!v.tracker) {
         // A page without the tracker must stay silent in every state.
         if (seen.google || seen.meta || seen.clarity) add('no-tracker page loaded a tracker', where);
+        if (v.choicesLink) add('Privacy choices link on a page without the tracker', `${where}: it would do nothing`);
         continue;
       }
+      // The footer link that brings the choice box back, on every page that carries the tracker (English and Telugu alike).
+      if (v.choicesLink !== expect.privacyChoicesLabel) add('Privacy choices link missing', `${where}: ${JSON.stringify(v.choicesLink)}`);
+      // Google Analytics and Meta cookies: gone without an OK (no choice, "Essential only"), kept for a visitor whose OK still stands.
+      if (consented ? v.analyticsCookies.length !== 3 : v.analyticsCookies.length !== 0) add(consented ? 'Analytics cookies wrongly cleared while consented' : 'Analytics cookies not cleared', `${where}: ${v.analyticsCookies.join(',') || 'none left'}`);
       if (state === 'none' && /^\/te(\/|$)/.test(p) && !/404/.test(p)) renderedTe.push({ p, text: v.text });
       if (state === 'none') { const k = /^\/te(\/|$)/.test(p) ? 'te' : 'en'; if (!bannerTexts[k] && v.bannerText) bannerTexts[k] = v.bannerText; }
       if (seen.google !== x.google) add(x.google ? 'Google Analytics missing after OK' : 'Google request without consent', where);
@@ -303,10 +331,14 @@ async function matrix(ctx, { states, pages, label, gentle = false }) {
     rule('script errors', 'no script error on any page');
     rule('banner missing', 'the privacy banner shows on every page until a choice is made');
     rule('banner shown though a choice exists', 'the banner stays away once a choice is stored');
+    rule('Privacy choices link missing', `every page that carries the tracker has the "${expect.privacyChoicesLabel}" link in its footer (English and Telugu)`);
+    rule('Privacy choices link on a page without the tracker', 'a page without the tracker has no "Privacy choices" link (it would do nothing)');
+    rule('Analytics cookies not cleared', 'Google Analytics and Meta cookies (_ga, _ga_*, _fbp) are deleted whenever there is no OK');
     if (has('accepted-old')) {
       rule('Google Analytics missing after OK', 'after an OK, Google Analytics loads');
       rule('Meta pixel missing after OK', 'after an OK, the Meta pixel loads (except on condition pages)');
       rule('Meta on a condition page', 'the Meta pixel never loads on a page about a health condition');
+      rule('Analytics cookies wrongly cleared while consented', 'Google Analytics and Meta cookies are kept for a visitor whose OK still stands');
     }
     if (has('accepted-old') || has('accepted')) { // every mode that includes a visit that said OK (the second price mode only tries "no choice" and "OK")
       rule('Google Analytics ID wrong', `after an OK, every visit is counted in the company's own Google Analytics property (${expect.trackerIds.ga4}) and in no other`);
@@ -341,12 +373,36 @@ async function clicks(ctx, flows, { gentle = false } = {}) {
   const ver = (/CLARITY_CONSENT\s*=\s*'([^']+)'/.exec(trackerSrc) || [])[1];
   const browser = await launch();
   try {
-    const rows = await pool(flows, gentle ? 1 : 3, async ([p, btn]) => ({ p, btn, v: await visitWithRetry(browser, ctx, { path: p, cookies: true, click: btn, gentle }) }));
+    // 'y' and 'n' press a banner button on a first visit. 'reset' starts from a visitor whose OK stands (with the Google, Meta and Clarity cookies) and presses the footer link
+    // "Privacy choices"; 'reset-n' then presses "Essential only". Local runs only: the live site is never made to count a consenting visit.
+    const rows = await pool(flows, gentle ? 1 : 3, async ([p, btn]) => {
+      const reset = btn === 'reset' ? 'only' : btn === 'reset-n' ? 'essential' : null;
+      const opts = reset ? { path: p, seed: { fhw_cookie: 'accepted', fhw_consent_v: ver }, cookies: true, reset, gentle } : { path: p, cookies: true, click: btn, gentle };
+      return { p, btn, v: await visitWithRetry(browser, ctx, opts, { expectBanner: !reset }) };
+    });
     const bad = [];
     for (const { p, btn, v } of rows) {
-      const seen = classify(ctx, v.third, p), name = nameOf(p), where = `${p} click ${btn === 'y' ? '"OK to analytics"' : '"Essential only"'}`;
+      const seen = classify(ctx, v.third, p), name = nameOf(p);
+      const where = btn === 'reset' ? `${p} after OK, link "Privacy choices"` : btn === 'reset-n' ? `${p} after OK, link "Privacy choices" then "Essential only"` : `${p} click ${btn === 'y' ? '"OK to analytics"' : '"Essential only"'}`;
       if (v.skipped) { bad.push(`${where}: not made, the host kept refusing the checker`); continue; }
       if (v.slowDown.length) { bad.push(`${where}: ${slowText(v)}`); continue; } // a refused visit says nothing about the banner
+      if (btn === 'reset' || btn === 'reset-n') {
+        const b0 = bad.length, after = v.afterReset || [];
+        if (btn === 'reset') {
+          if (!v.banner) bad.push(`${where}: the choice box did not come back`);
+          if (v.stored !== null || v.ver !== null) bad.push(`${where}: a choice was still stored (${v.stored}/${v.ver})`);
+        } else {
+          if (v.banner) bad.push(`${where}: banner still showing`);
+          if (v.stored !== 'essential' || v.ver !== null) bad.push(`${where}: stored ${v.stored}/${v.ver}`);
+        }
+        if (after.length) bad.push(`${where}: asked for ${[...new Set(after.map((t) => t.host))].join(',')} after the link was pressed`);
+        if (v.analyticsCookies.length) bad.push(`${where}: Google or Meta cookies left (${v.analyticsCookies.join(',')})`);
+        if (v.clarityCookies.length) bad.push(`${where}: Clarity cookies left`);
+        if (v.defined.gtag !== 'undefined' || v.defined.fbq !== 'undefined' || v.defined.clarity !== 'undefined') bad.push(`${where}: the tracker was still defined ${JSON.stringify(v.defined)}`);
+        for (const e of v.errors) bad.push(`${where}: ${e}`);
+        if (bad.length > b0) bad.push(`${where}:${why(v)}`);
+        continue;
+      }
       const before = bad.length;
       if (v.banner) bad.push(`${where}: banner still showing`);
       if (btn === 'n') {
@@ -366,7 +422,8 @@ async function clicks(ctx, flows, { gentle = false } = {}) {
     if (flaky.length) rep.warn(`${flaky.length} banner click flow(s) needed a retry (the banner was not there on the first try)`, short(flaky, 4));
     const recovered = recoveredOf(rows, (r) => `${r.p} click ${r.btn}`);
     if (recovered.length) rep.warn(`${recovered.length} banner click flow(s) were first refused by the host (HTTP 429 or 5xx, "slow down") and were fine after a wait`, short(recovered, 3));
-    rep.ok(bad.length === 0, `clicking the banner does what it says (${rows.length} flows: "Essential only" and "OK to analytics", English and Telugu, offer, condition and form pages)`, short(bad, 8));
+    const nReset = rows.filter((r) => r.btn === 'reset' || r.btn === 'reset-n').length;
+    rep.ok(bad.length === 0, `clicking the banner${nReset ? ' and the "Privacy choices" link' : ''} does what it says (${rows.length} flows: "Essential only" and "OK to analytics"${nReset ? `, and from a visitor whose OK stands the footer link, which brings the box back and deletes the Google, Meta and Clarity cookies (${nReset})` : ''}, English and Telugu, offer, condition and form pages)`, short(bad, 8));
   } finally {
     await browser.close();
   }
@@ -399,6 +456,10 @@ async function disclosure(ctx, bannerTexts) {
   rep.ok(payUnknown.length === 0, 'js/checkout.js loads only the payment tool that is listed (Razorpay)', `not listed: ${payUnknown.join(', ')}`);
   const policy = H.readable((await ctx.page('/privacy-policy.html')).text).map((x) => x.text).join(' ').toLowerCase();
   rep.ok(expect.payTools.every((t) => t.names.every((n) => policy.includes(n.toLowerCase()))), 'the privacy policy names the payment tool (Razorpay)');
+  // 18 Dec 2026: a visitor can change or withdraw the choice with the footer link, and both policies say so (the Telugu one is a short summary written in Telugu with English words).
+  const label = String(expect.privacyChoicesLabel).toLowerCase();
+  const policyTe = H.readable((await ctx.page('/te/privacy-policy.html')).text).map((x) => x.text).join(' ').toLowerCase();
+  rep.ok(policy.includes(label) && policyTe.includes(label), `the English and Telugu privacy policy tell people where to change or withdraw their choice (the "${expect.privacyChoicesLabel}" link at the bottom of every page)`, `${policy.includes(label) ? '' : 'the English policy does not name it. '}${policyTe.includes(label) ? '' : 'the Telugu policy does not name it.'}`);
 }
 
 // ---- the tracking IDs are the company's own -------------------------------------------------------------------------------------------
@@ -442,7 +503,8 @@ async function local(ctx, { full }) {
     rep.section("Tracking IDs: the site counts visits only in the company's own accounts");
     await trackerIds(ctx, { everyPage: true });
     rep.section('Consent: clicking the banner');
-    await clicks(ctx, [['/programme.html', 'y'], ['/programme.html', 'n'], ['/pcos.html', 'y'], ['/check-in.html', 'y'], ['/te/review.html', 'y'], ['/te/pcos.html', 'y'], ['/te/programme.html', 'n'], ['/', 'y']]);
+    await clicks(ctx, [['/programme.html', 'y'], ['/programme.html', 'n'], ['/pcos.html', 'y'], ['/check-in.html', 'y'], ['/te/review.html', 'y'], ['/te/pcos.html', 'y'], ['/te/programme.html', 'n'], ['/', 'y'],
+      ['/programme.html', 'reset'], ['/te/programme.html', 'reset'], ['/pcos.html', 'reset'], ['/review.html', 'reset-n'], ['/te/review.html', 'reset-n']]);
     rep.section('Consent: the privacy policy and the banner name every tool');
     if (res) await disclosure(ctx, res.bannerTexts);
   }

@@ -1,5 +1,7 @@
 /* For Her Wellbeing: privacy choice banner + Google Analytics 4 + Meta Pixel + Microsoft Clarity + conversion events.
    Nothing loads until the visitor chooses "OK to analytics". No health details are ever sent.
+   A "Privacy choices" link in the footer of every page (a[data-fhw-choices]) brings the choice box back, so a choice can be changed or withdrawn as easily as it
+   was made. Without an OK, and after "Essential only", the Google Analytics and Meta cookies (_ga, _ga_*, _fbp, _fbc) are deleted, as Clarity's already were.
    The Meta Pixel never loads on pages about a health condition (PCOS, weight, fertility, the PCOS journey),
    so an ad platform cannot link a person to a condition.
    Microsoft Clarity (page-use recordings and heatmaps) is held to a stricter rule, because its terms for health
@@ -31,6 +33,19 @@
     var host = location.hostname, bare = host.replace(/^www\./, '');
     ['_clck', '_clsk'].forEach(function (n) {
       [host, '.' + bare, ''].forEach(function (d) {
+        document.cookie = n + '=; Max-Age=0; path=/' + (d ? '; domain=' + d : '');
+      });
+    });
+  }
+  // The same for Google Analytics and the Meta Pixel. Their cookies are set on our own address after an OK; without an OK (a choice that was withdrawn, or none yet)
+  // they are deleted too. Names: _ga, _ga_<measurement id> (and the old _gid, _gat), _fbp, _fbc. Added 18 Dec 2026 with the "Privacy choices" link.
+  var ANALYTICS_COOKIE = /^(_ga(_.+)?|_gid|_gat(_.+)?|_fbp|_fbc)$/;
+  function clearAnalyticsCookies() {
+    var host = location.hostname, bare = host.replace(/^www\./, '');
+    document.cookie.split(';').forEach(function (c) {
+      var n = c.split('=')[0].replace(/^\s+/, '');
+      if (!ANALYTICS_COOKIE.test(n)) return;
+      [host, '.' + host, bare, '.' + bare, ''].forEach(function (d) {
         document.cookie = n + '=; Max-Age=0; path=/' + (d ? '; domain=' + d : '');
       });
     });
@@ -95,12 +110,17 @@
       : '<div class="in"><p><strong>Your privacy choice.</strong> We use essential storage to run this site. With your OK, we also use Google Analytics and the Meta Pixel to measure visits and ads. On a few pages we also use Microsoft Clarity to see where people tap (it hides all text on screen). No health details are ever sent. <a href="/privacy-policy.html">Privacy Policy</a></p>' +
         '<div class="b"><button class="n" type="button">Essential only</button><button class="y" type="button">OK to analytics</button></div></div>';
     document.body.appendChild(d); document.body.classList.add('fhw-has-cookie');
-    function close(v) { try { localStorage.setItem('fhw_cookie', v); if (v === 'accepted') localStorage.setItem('fhw_consent_v', CLARITY_CONSENT); else localStorage.removeItem('fhw_consent_v'); } catch (e) {} d.remove(); document.body.classList.remove('fhw-has-cookie'); if (v === 'accepted') load(); else clearClarityCookies(); }
+    function close(v) { try { localStorage.setItem('fhw_cookie', v); if (v === 'accepted') localStorage.setItem('fhw_consent_v', CLARITY_CONSENT); else localStorage.removeItem('fhw_consent_v'); } catch (e) {} d.remove(); document.body.classList.remove('fhw-has-cookie'); if (v === 'accepted') load(); else { clearClarityCookies(); clearAnalyticsCookies(); } }
     d.querySelector('.y').onclick = function () { close('accepted'); };
     d.querySelector('.n').onclick = function () { close('essential'); };
   }
   window.fhwCookieSettings = function () { try { localStorage.removeItem('fhw_cookie'); localStorage.removeItem('fhw_consent_v'); } catch (e) {} location.reload(); return false; };
+  // The "Privacy choices" link in every footer. Without this script (or before it has run) it is a plain link to the privacy policy.
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[data-fhw-choices]'); if (!a) return;
+    e.preventDefault(); window.fhwCookieSettings();
+  });
 
-  function init() { if (!clarityConsented()) clearClarityCookies(); banner(); load(); }
+  function init() { if (!clarityConsented()) clearClarityCookies(); if (!consented()) clearAnalyticsCookies(); banner(); load(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

@@ -38,6 +38,8 @@
   "_trackerIds": "The company's own tracking IDs, set on 18 Dec 2026. The Google Analytics and Meta pixel IDs the site carried before were in none of the owner's accounts (all five logged-in Chrome windows were searched), so visits were counted where nobody could read them. js/fhw-track.js must hold exactly these three, a visit that said OK must use them in a real browser, and the retired IDs must not be served by any script or page. To change one, change it here and in js/fhw-track.js together (and in website-build/assets/site.js).",
   "trackerIds": { "ga4": "G-EBB2FHVPTY", "metaPixel": "918392181930061", "clarity": "zsqpz9ap9h" },
   "retiredTrackerIds": ["G-1SNV602017", "3728312173978097"],
+  "_privacyChoices": "The footer link on every page that carries the tracker that brings the choice box back (a[data-fhw-choices], added 18 Dec 2026): a visitor must be able to change or withdraw the choice as easily as they made it. The text is the same in English and Telugu, and both privacy policies must name it by this label. A page without the tracker must not carry it (it would do nothing).",
+  "privacyChoicesLabel": "Privacy choices",
   "_linkOnlyHosts": "Addresses that appear in the site scripts only as links (never loaded as a script or a picture).",
   "linkOnlyHosts": ["wa.me", "www.forherwellbeing.com", "forherwellbeing.com"],
   "_payTools": "Hosts the pay pop-up script (js/checkout.js) loads when someone presses Pay.",
