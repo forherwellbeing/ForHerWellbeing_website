@@ -11,6 +11,16 @@ const LOCAL = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i;
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 const flag = (name) => Boolean(process.env.MOCK_MAIL_LOG) && fs.existsSync(process.env.MOCK_MAIL_LOG + '.' + name);
 const counted = (who) => { try { fs.appendFileSync(process.env.MOCK_MAIL_LOG + '.probes', who + '\n'); } catch (e) { /* counting only */ } };
+// A request that is never answered (server safety, 18 Dec 2026): the flag file .rzp-hang does it to creating a Razorpay order, .resend-hang to sending an email.
+// Like a real service that has stopped answering, it ends only when the caller gives up (its AbortSignal). If nobody gives up it answers after 30 s, so a test never hangs for good.
+const hang = (opt) => new Promise((resolve, reject) => {
+  const late = setTimeout(() => resolve(new Response('{"id":"order_late","amount":0,"currency":"INR"}', { status: 200, headers: JSON_HEADERS })), 30000);
+  late.unref();
+  const sig = opt && opt.signal;
+  if (!sig) return;
+  const stop = () => { clearTimeout(late); reject(sig.reason || new Error('aborted')); };
+  if (sig.aborted) stop(); else sig.addEventListener('abort', stop, { once: true });
+});
 
 globalThis.fetch = async (url, opt = {}) => {
   const u = String(url && url.url ? url.url : url);
@@ -22,6 +32,8 @@ globalThis.fetch = async (url, opt = {}) => {
       if (flag('rzp403')) return new Response('{"error":{"description":"Access denied"}}', { status: 403, headers: JSON_HEADERS });
       return new Response('{"entity":"collection","count":0,"items":[]}', { status: 200, headers: JSON_HEADERS });
     }
+    if (flag('rzp-hang')) return hang(opt);
+    if (flag('rzp-empty')) return new Response('{}', { status: 200, headers: JSON_HEADERS }); // an answer with no order in it (what a cut-off answer reads as)
     const body = JSON.parse(opt.body || '{}');
     return new Response(JSON.stringify({ id: process.env.MOCK_ORDER_ID || ('order_T' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)), amount: body.amount, currency: 'INR' }), { status: 200, headers: JSON_HEADERS });
   }
@@ -35,6 +47,7 @@ globalThis.fetch = async (url, opt = {}) => {
       if (flag('resend403')) return new Response('error code: 1010', { status: 403, headers: { 'Content-Type': 'text/plain' } });
       return new Response('{"statusCode":422,"name":"missing_required_field","message":"Missing `from` field."}', { status: 422, headers: JSON_HEADERS });
     }
+    if (flag('resend-hang')) return hang(opt);
     // The email allowance (18 Dec 2026): flag files make Resend answer a real send with a 429 and its own error names. .quota-daily = daily_quota_exceeded,
     // .quota-monthly = monthly_quota_exceeded, .rate-limit = rate_limit_exceeded (too many a second: NOT an allowance). Every refused try is written to
     // MOCK_MAIL_LOG.refused and never to the mail log, so a test can tell "sent" from "tried and refused".

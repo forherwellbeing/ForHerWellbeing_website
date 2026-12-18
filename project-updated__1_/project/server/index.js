@@ -40,16 +40,42 @@ if (DATA_INSIDE_APP && process.env.NODE_ENV === 'production') {
 }
 
 // Reading: a damaged file must never take the checkout down. Keep a copy of it and start clean.
+// "Damaged" is more than text that is not JSON: a file edited by hand into the wrong shape (an object where a list belongs, "null", a number, a list that holds
+// numbers) stopped the whole server at start, because the tidy-up that runs at start calls .filter on it. The fallback says the shape that is wanted:
+// [] is a list of records, {} is an object, null accepts anything. The copy and the log line are made once for each damaged content, not on every read
+// (a stranger loading a page that reads the file must not fill the disk with copies).
+const isRecord = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+const damagedSeen = new Set();
+function damagedFile(file, content, why) {
+  const key = file + '|' + crypto.createHash('sha1').update(String(content)).digest('hex');
+  if (damagedSeen.has(key)) return;
+  damagedSeen.add(key);
+  try { fs.copyFileSync(file, `${file}.damaged-${Date.now()}`); } catch (_) {}
+  console.error('[data] Could not read', path.basename(file), '-', why);
+}
 function readJson(file, fallback) {
+  let text;
   try {
-    return JSON.parse(fs.readFileSync(file, 'utf-8'));
+    text = fs.readFileSync(file, 'utf-8');
   } catch (e) {
-    if (e.code !== 'ENOENT') {
-      try { fs.copyFileSync(file, `${file}.damaged-${Date.now()}`); } catch (_) {}
-      console.error('[data] Could not read', path.basename(file), '-', e.message);
-    }
+    if (e.code !== 'ENOENT') damagedFile(file, e.message, e.message);
     return fallback;
   }
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    damagedFile(file, text, e.message);
+    return fallback;
+  }
+  if (Array.isArray(fallback)) {
+    if (!Array.isArray(data)) { damagedFile(file, text, 'it should be a list'); return fallback; }
+    if (!data.every(isRecord)) { damagedFile(file, text, 'it holds entries that are not records'); return data.filter(isRecord); }
+  } else if (isRecord(fallback) && !isRecord(data)) {
+    damagedFile(file, text, 'it should be an object');
+    return fallback;
+  }
+  return data;
 }
 // Writing: write to a temp file, then swap, so a crash mid-write cannot leave half a file.
 function writeJson(file, data) {
@@ -147,6 +173,10 @@ const RESEND_FROM = process.env.RESEND_FROM || 'onboarding@resend.dev';
 const REPLY_TO = process.env.REPLY_TO || 'forherwellbeing.official@gmail.com';
 const mailFails = []; // times of failed sends (kept for a day)
 const mailFailed = () => { mailFails.push(Date.now()); while (mailFails.length && Date.now() - mailFails[0] > 24 * 60 * 60 * 1000) mailFails.shift(); };
+// How long the site waits for an outside service before it gives up on it: a service that never answers must not hold a visitor's request open for minutes.
+// RESEND_TIMEOUT_MS and RAZORPAY_TIMEOUT_MS exist so the local test can use a short wait; the live site uses 15 seconds.
+const waitFrom = (v, dflt) => { const n = Math.floor(Number(v)); return n >= 200 && n <= 120000 ? n : dflt; }; // a silly value (0.5, 1e12, "soon") is ignored: AbortSignal.timeout throws on it, and every email and order would fail
+const RESEND_WAIT_MS = waitFrom(process.env.RESEND_TIMEOUT_MS, 15000);
 
 if (!RESEND_API_KEY) {
   console.warn(
@@ -191,6 +221,7 @@ async function sendEmail({ to, subject, text, replyTo, priority, retry }) {
         text,
         ...(replyTo ? { reply_to: replyTo } : {}),
       }),
+      signal: AbortSignal.timeout(RESEND_WAIT_MS),
     });
 
     if (!res.ok) {
@@ -339,6 +370,21 @@ const CODE_TTL_MS = 10 * 60 * 1000; // a code is valid for 10 minutes
 const CODE_RESEND_MS = 60 * 1000; // wait 60s before asking for another code
 const CODE_MAX_ATTEMPTS = 5; // wrong guesses allowed per code
 const CODE_MAX_SENDS_PER_HOUR = 5; // codes per email address per hour
+// "At most `limit` of these an hour, everyone together": the returned function says true when the hour's budget is spent, and otherwise uses one.
+function hourlyBudget(limit) {
+  const log = [];
+  return function spent() {
+    const now = Date.now();
+    while (log.length && now - log[0] > 3600e3) log.shift();
+    if (log.length >= limit) return true;
+    log.push(now);
+    return false;
+  };
+}
+// The code goes to whatever address is typed, so strangers must not be able to turn the site into a mailer from many addresses at once (and use up the
+// day's email allowance, which receipts share). Far more than real visitors need (the code step is off unless CHECKOUT_EMAIL_OTP=on); VERIFY_MAILS_PER_HOUR changes it.
+const VERIFY_MAILS_PER_HOUR = Math.max(1, Number(process.env.VERIFY_MAILS_PER_HOUR) || 60);
+const verifyBudgetSpent = hourlyBudget(VERIFY_MAILS_PER_HOUR);
 const TOKEN_TTL_MS = 30 * 60 * 1000; // verified status lasts 30 minutes
 const isProd = process.env.NODE_ENV === 'production';
 
@@ -414,6 +460,9 @@ app.post('/api/verify-email/send', async (req, res) => {
     const sends = (sendHistory.get(email) || []).filter((t) => now - t < 60 * 60 * 1000);
     if (sends.length >= CODE_MAX_SENDS_PER_HOUR) {
       return res.status(429).json({ ok: false, error: 'Too many codes requested for this email. Please try again later.' });
+    }
+    if (verifyBudgetSpent()) {
+      return res.status(429).json({ ok: false, error: 'We are getting a lot of requests right now. Please try again in a little while, or message us on WhatsApp.' });
     }
 
     const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
@@ -583,8 +632,12 @@ app.post('/api/lead', async (req, res) => {
     if (!name || !email) return res.status(400).json({ ok: false, error: 'Please add your name and email.' });
     if (!isEmail(email)) return res.status(400).json({ ok: false, error: 'Please check your email address.' });
     if (!consent) return res.status(400).json({ ok: false, error: 'Please tick the consent box to get the guide.' });
-    // The guide goes to whatever address is typed, so one person must not be able to use up the day's email allowance (receipts and alerts share it):
-    // at most GUIDE_MAILS_PER_HOUR guide emails an hour (10 unless the setting says otherwise), from everyone together.
+    // The guide goes to whatever address is typed. An address gets the guide email once a day: asking again just opens the guide on the page. Nothing is saved,
+    // mailed, passed to the automation or sent to the CRM a second time, so nobody can make us mail someone else's address again and again, or fill the saved
+    // list by repeating one address (if the first email did not go, she may ask again: see below). And one person must not be able to use up the day's email
+    // allowance (receipts and alerts share it): at most GUIDE_MAILS_PER_HOUR guide emails an hour (10 unless the setting says otherwise), from everyone together.
+    const guideTo = normalizeEmail(email);
+    if (guideMailedRecently(guideTo)) return res.json({ ok: true, url: g.path });
     if (guideBudgetSpent()) return res.status(429).json({ ok: false, error: 'We are getting a lot of requests right now. Please try again in an hour, or message us on WhatsApp.' });
     const lead = {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
@@ -601,11 +654,13 @@ app.post('/api/lead', async (req, res) => {
     writeJson(LEADS_FILE, all);
     const site = (req.headers['x-forwarded-proto'] || 'https') + '://' + req.get('host');
     const link = site + g.path;
+    noteGuideMailed(guideTo);
     Promise.all([
       process.env.NOTIFY_EMAIL ? sendEmail({ to: process.env.NOTIFY_EMAIL, subject: `Guide download: ${lead.name}`, replyTo: lead.email,
         text: `Name: ${lead.name}\nEmail: ${lead.email}\nWhatsApp: ${lead.phone || '-'}\nGuide: ${lead.guide}\nSource: ${sourceLine(lead)}\nTime: ${lead.submittedAt}` }) : null,
+      // If her email did not go (held back, timed out, refused), the note that it was sent is taken back, so she may ask again and get it.
       sendEmail({ to: lead.email, subject: `Your ${g.name} from For Her Wellbeing`,
-        text: `Hi ${firstName(lead.name)},\n\nThank you for your interest. Here is your guide:\n${link}\n(PDF: ${link}pcos-starter-guide.pdf)\n\nIf you would like help applying it, message us on WhatsApp at +91 9987462349 or book a 45-minute call: ${site}/contact.html\n\nFor Her Wellbeing\nNutrition and lifestyle coaching. Not a substitute for medical diagnosis or treatment.` }),
+        text: `Hi ${firstName(lead.name)},\n\nThank you for your interest. Here is your guide:\n${link}\n(PDF: ${link}pcos-starter-guide.pdf)\n\nIf you would like help applying it, message us on WhatsApp at +91 9987462349 or book a 45-minute call: ${site}/contact.html\n\nFor Her Wellbeing\nNutrition and lifestyle coaching. Not a substitute for medical diagnosis or treatment.` }).then((r) => { if (!r.sent) guideMailed.delete(guideTo); return r; }),
     ]).catch((e) => console.warn('[lead] email failed:', e.message));
     emit('lead.guide', lead);
     zoho.syncInquiry({ name: lead.name, email: lead.email, phone: lead.phone, interest: 'Free guide: ' + lead.guide, message: '', submittedAt: lead.submittedAt, source: lead.source, sourceDetail: lead.sourceDetail, heard: lead.heard, heardDetail: lead.heardDetail })
@@ -630,13 +685,15 @@ const clip = (v, n) => (v == null ? '' : String(v).replace(/[\u0000-\u001f]/g, '
 const firstName = (n) => String(n || '').trim().split(/\s+/)[0].replace(/[^\p{L}\p{M}'’-]/gu, '').slice(0, 40) || 'there';
 // Guide emails an hour, everyone together (see /api/lead). Each one is two emails (the woman and the owner) and the free Resend plan allows 100 a day, in total.
 const GUIDE_MAILS_PER_HOUR = Math.max(1, Number(process.env.GUIDE_MAILS_PER_HOUR) || 10);
-const guideMailLog = [];
-function guideBudgetSpent() {
+const guideBudgetSpent = hourlyBudget(GUIDE_MAILS_PER_HOUR);
+// One guide email per address a day: a stranger who types someone else's address cannot make us mail that person again and again.
+const GUIDE_REPEAT_MS = 24 * 60 * 60 * 1000;
+const guideMailed = new Map(); // lower-case address -> when its guide email went out
+const guideMailedRecently = (addr) => { const t = guideMailed.get(addr); return Boolean(t) && Date.now() - t < GUIDE_REPEAT_MS; };
+function noteGuideMailed(addr) {
   const now = Date.now();
-  while (guideMailLog.length && now - guideMailLog[0] > 3600e3) guideMailLog.shift();
-  if (guideMailLog.length >= GUIDE_MAILS_PER_HOUR) return true;
-  guideMailLog.push(now);
-  return false;
+  if (guideMailed.size > 2000) for (const [k, t] of guideMailed) if (now - t >= GUIDE_REPEAT_MS) guideMailed.delete(k);
+  guideMailed.set(addr, now);
 }
 
 function pruneIntake() {
@@ -763,19 +820,23 @@ setInterval(pruneCheckins, 24 * 60 * 60 * 1000).unref();
 // --- Owner access -------------------------------------------------------------------------------
 // Two ways in: the x-admin-key header (scripts, Terminal), or the /owner page, which trades the key once for a
 // signed cookie that page scripts cannot read (HttpOnly) and other sites cannot send (SameSite=Strict).
-const adminFails = new Map(); // ip -> times of wrong keys
-function adminKeyOk(ip, supplied) {
-  const adminKey = process.env.ADMIN_KEY;
-  if (!adminKey || typeof supplied !== 'string' || !supplied) return false;
+// A secret that can be tried from outside (the owner key, the CRM key) is locked after too many wrong tries: 20 wrong keys from one address in 10 minutes,
+// and that address is refused for the rest of the window, the right key included. Each secret keeps its own list of wrong tries.
+function lockedKeyOk(fails, ip, supplied, secret) {
+  if (!secret || typeof supplied !== 'string' || !supplied) return false;
   const now = Date.now();
-  const fails = (adminFails.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
-  if (fails.length >= 20) return false; // 20 wrong keys in 10 minutes: locked out for the rest of the window
-  if (safeEqual(supplied, adminKey)) return true;
-  fails.push(now);
-  if (adminFails.size > 5000) adminFails.clear();
-  adminFails.set(ip, fails);
+  const recent = (fails.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
+  if (recent.length >= 20) return false; // 20 wrong keys in 10 minutes: locked out for the rest of the window
+  if (safeEqual(supplied, secret)) return true;
+  recent.push(now);
+  if (fails.size > 5000) fails.clear();
+  fails.set(ip, recent);
   return false;
 }
+const adminFails = new Map(); // ip -> times of wrong owner keys (the owner tools and /api/inquiries share it)
+const crmFails = new Map(); // ip -> times of wrong CRM keys
+function adminKeyOk(ip, supplied) { return lockedKeyOk(adminFails, ip, supplied, process.env.ADMIN_KEY); }
+function crmKeyOk(ip, supplied) { return lockedKeyOk(crmFails, ip, supplied, process.env.CRM_WEBHOOK_SECRET); }
 const OWNER_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const ownerSig = (exp) => hmacHex(process.env.ADMIN_KEY, `fhw-owner-session.${exp}`);
 function ownerCookieOk(req) {
@@ -817,7 +878,7 @@ app.get('/api/admin/export/:name', (req, res) => {
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="fhw-${req.params.name}-${new Date().toISOString().slice(0, 10)}.csv"`);
   res.setHeader('Cache-Control', 'no-store');
-  res.send('﻿' + csv);
+  res.send('\ufeff' + csv);
 });
 // "Delete my data": removes a person from every saved list and her research copy.
 // Paid orders stay (payment records must be kept by law). Remove her from the CRM by hand as well.
@@ -878,9 +939,7 @@ function schedulePublic(raw) {
 }
 
 app.post('/api/crm/webhook', (req, res) => {
-  const secret = process.env.CRM_WEBHOOK_SECRET;
-  const supplied = req.get('x-crm-key');
-  if (!secret || !supplied || !safeEqual(String(supplied), secret)) return res.status(404).send('Not found');
+  if (!crmKeyOk(req.ip, req.get('x-crm-key'))) return res.status(404).send('Not found'); // too many wrong keys from one address lock it, like the owner key
   const b = req.body || {};
   const sched = readSchedule();
   for (const k of SCHEDULE_KEYS) {
@@ -903,9 +962,8 @@ app.get('/api/schedule', (req, res) => {
 });
 
 app.get('/api/inquiries', (req, res) => {
-  const adminKey = process.env.ADMIN_KEY;
-  const supplied = req.get('x-admin-key');
-  if (!adminKey || !supplied || !safeEqual(supplied, adminKey)) {
+  // The owner key in the header, like the other owner tools: too many wrong keys from one address lock it (see adminKeyOk).
+  if (!adminKeyOk(req.ip, req.get('x-admin-key'))) {
     return res.status(404).send('Not found');
   }
   res.json(readJson(INQUIRIES_FILE, []));
@@ -916,6 +974,7 @@ const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID;
 const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
 const RAZORPAY_WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET;
 const RAZORPAY_API = process.env.RAZORPAY_API_BASE || 'https://api.razorpay.com/v1';
+const RAZORPAY_WAIT_MS = waitFrom(process.env.RAZORPAY_TIMEOUT_MS, 15000); // see waitFrom: Razorpay that never answers ends in a plain "could not start the payment", not a spinner
 const paymentsEnabled = Boolean(RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET);
 
 if (!paymentsEnabled) {
@@ -993,7 +1052,8 @@ Object.assign(PLANS_TE.consult, { assure: 'కనీసం 24 గంటల మ�
 Object.assign(PLANS_TE['root-cause-90'], { assure: 'Assessment call ముందు cancel చేస్తే full refund.' });
 
 // An emailed code before paying loses buyers on phones, so it is off unless CHECKOUT_EMAIL_OTP=on.
-const REQUIRE_EMAIL_OTP = /‌(on|1|true|yes)$/i.test(process.env.CHECKOUT_EMAIL_OTP || '');
+// 18 Dec 2026: this pattern used to begin with an invisible character (U+200C), so no value could ever switch the code on (the same slip as AUTO_EMAILS on 14 Dec).
+const REQUIRE_EMAIL_OTP = /^(on|1|true|yes)$/i.test(String(process.env.CHECKOUT_EMAIL_OTP || '').trim());
 
 // What the customer does right after paying, by plan: shown on the thank-you screen and in the receipt.
 // {pid} becomes the payment ID. Telugu is DRAFT until Deepthi reviews it.
@@ -1087,11 +1147,14 @@ async function razorpayPost(endpoint, body) {
     method: 'POST',
     headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(RAZORPAY_WAIT_MS),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(`Razorpay ${res.status}: ${(data.error && data.error.description) || 'request failed'}`);
   }
+  // An answer that was cut off (the wait ran out while the body was coming) reads as {}: never go on with an order that has no id.
+  if (!data || typeof data.id !== 'string' || !data.id) throw new Error('Razorpay answered without an order id');
   return data;
 }
 
@@ -1164,12 +1227,40 @@ function orderRateLimited(ip) {
   return recent.length > 40;
 }
 
+// A script cannot pile up unpaid orders either (each one is a real Razorpay order, a row on the owner page, and later an alert): from one address, at most
+// ORDERS_UNPAID_PER_IP (40) orders started in the last hour and still unpaid. An order that gets paid stops counting, so a woman who pays is never held up by it.
+// Generous on purpose, the same size as the per-minute limit above: a whole workshop can book from one venue Wi-Fi, and women share a clinic, an office or a mobile carrier.
+// Kept in memory: a restart forgets it.
+const ORDERS_UNPAID_PER_IP = Math.max(1, Number(process.env.ORDERS_UNPAID_PER_IP) || 40);
+const ordersFromIp = new Map(); // address -> [{ id, at }]: the orders started from it
+function unpaidFromIp(ip, orders) {
+  const now = Date.now();
+  const open = new Set(orders.filter((o) => o.status === 'created').map((o) => o.id));
+  const recent = (ordersFromIp.get(ip) || []).filter((x) => now - x.at < 60 * 60 * 1000);
+  if (recent.length) ordersFromIp.set(ip, recent); else ordersFromIp.delete(ip);
+  return recent.filter((x) => open.has(x.id)).length;
+}
+function noteOrderFromIp(ip, id) {
+  if (ordersFromIp.size > 5000) ordersFromIp.clear();
+  ordersFromIp.set(ip, [...(ordersFromIp.get(ip) || []), { id, at: Date.now() }]);
+}
+
 // --- Started booking, did not pay: tell the owner once, so someone can follow up on WhatsApp ---------
 // She has already ticked the consent box and given her number by the time an order exists.
 // Off switch: ABANDON_ALERT=off. Wait time: ABANDON_ALERT_MIN (default 30 minutes).
 const ABANDON_ON = !/^(off|0|false|no)$/i.test(process.env.ABANDON_ALERT || '');
 const ABANDON_AFTER_MS = (Number(process.env.ABANDON_ALERT_MIN) > 0 ? Number(process.env.ABANDON_ALERT_MIN) : 30) * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+// No more than ABANDON_ALERTS_PER_DAY of these alerts go out in a day (30 unless the setting says otherwise): a script that starts many orders must not fill the
+// owner's inbox, the CRM and the automation. The rest are not lost: they stay on the owner page and in the morning summary (which lists every unpaid booking),
+// and are alerted as the day's count falls. The count is of emails really sent, kept in memory: a restart forgets it.
+const ABANDON_ALERTS_PER_DAY = Math.max(1, Number(process.env.ABANDON_ALERTS_PER_DAY) || 30);
+const abandonSent = []; // when each "did not pay" alert reached the owner in the last day
+function abandonAlertRoom() {
+  const now = Date.now();
+  while (abandonSent.length && now - abandonSent[0] >= DAY_MS) abandonSent.shift();
+  return Math.max(0, ABANDON_ALERTS_PER_DAY - abandonSent.length);
+}
 // One row per person and plan: her latest unpaid attempt, if it is older than the wait time and she has not paid since.
 function abandonedCheckouts(sinceMs) {
   const orders = readOrders();
@@ -1197,7 +1288,8 @@ function followUpLink(o) {
 }
 async function alertAbandoned() {
   if (!ABANDON_ON || !process.env.NOTIFY_EMAIL) return;
-  const rows = abandonedCheckouts(DAY_MS).filter((o) => !o.alertedAt && (o.alertTries || 0) < 3);
+  let rows = abandonedCheckouts(DAY_MS).filter((o) => !o.alertedAt && (o.alertTries || 0) < 3);
+  if (rows.length) rows = rows.slice(0, abandonAlertRoom());
   // The day's email allowance is nearly used (see the guard above): these alerts wait for it to come back. No try is used up, nothing is lost.
   if (rows.length && emailGuard.wait()) { guardNotice(); return; }
   for (const o of rows) {
@@ -1224,6 +1316,7 @@ async function alertAbandoned() {
       ].join('\n'),
     });
     if (mail.held) break; // held back while this list was going out: the rest wait for the next run, and no try is used up
+    if (mail.sent) abandonSent.push(Date.now());
     const all = readOrders(); // re-read: a payment may have landed while the email was going out
     for (const x of all) {
       if (x.phone !== o.phone || x.planId !== o.planId || x.status !== 'created') continue;
@@ -1408,8 +1501,13 @@ app.post('/api/orders', async (req, res) => {
     };
     // One contact cannot pile up unpaid orders (a script hammering this endpoint).
     const lastHour = Date.now() - 60 * 60 * 1000;
-    const pending = readOrders().filter((o) => o.status === 'created' && Date.parse(o.createdAt) > lastHour && (o.phone === customer.phone || o.email === customer.email));
+    const saved = readOrders();
+    const pending = saved.filter((o) => o.status === 'created' && Date.parse(o.createdAt) > lastHour && (o.phone === customer.phone || o.email === customer.email));
     if (pending.length >= 8) {
+      return res.status(429).json({ ok: false, error: 'Too many attempts. Please message us on WhatsApp and we will help you book.' });
+    }
+    // Nor can one address, with a new phone number and email each time (see ORDERS_UNPAID_PER_IP).
+    if (!ownerTest && unpaidFromIp(req.ip, saved) >= ORDERS_UNPAID_PER_IP) {
       return res.status(429).json({ ok: false, error: 'Too many attempts. Please message us on WhatsApp and we will help you book.' });
     }
     const amount = plan.amount * 100; // paise
@@ -1438,6 +1536,7 @@ app.post('/api/orders', async (req, res) => {
       ...(ownerTest ? { test: true } : {}),
     });
     writeOrders(orders);
+    if (!ownerTest) noteOrderFromIp(req.ip, rzp.id);
     if (!ownerTest) emit('checkout.started', { ...customer, planId, planName: plan.name, amount, lang, page, utm: orders[orders.length - 1].utm, source: orders[orders.length - 1].source, heard: orders[orders.length - 1].heard });
 
     return res.json({

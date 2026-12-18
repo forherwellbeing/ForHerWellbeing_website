@@ -139,6 +139,8 @@ async function localSuite(args) {
         forms: () => (i === 0 ? require('./checks/forms')(ctx) : null),
         // The email allowance guard (18 Dec 2026): alert emails pause before the day's free allowance is gone, payments never do, and Resend's own refusals are believed. Its own servers; does not depend on prices: once per run.
         emailguard: () => (i === 0 ? require('./checks/emailguard')(ctx) : null),
+        // Server safety fixes (18 Dec 2026): mail to strangers, unpaid orders, wrong keys, saved files of the wrong shape, the checkout email code switch, a service that never answers. Its own throwaway servers; does not depend on prices: once per run.
+        hardening: () => (i === 0 ? require('./checks/hardening')(ctx) : null),
         // The monitor itself (18 Dec 2026): a site that never answers is reported in seconds as one clear failure, the owner is told (a cancelled job on the daily watch too), a run that cannot finish stops itself. Its own fake sites and child runs; once per run.
         monitor: () => (i === 0 ? require('./checks/monitor')(ctx) : null),
         consent: () => require('./checks/consent').local(ctx, { full: i === 0 }),
