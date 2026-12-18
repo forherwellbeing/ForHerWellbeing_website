@@ -122,11 +122,16 @@ async function visit(browser, ctx, { path, seed = {}, cookies = false, click = n
       stored: localStorage.getItem('fhw_cookie'), ver: localStorage.getItem('fhw_consent_v'),
       defined: { gtag: typeof window.gtag, fbq: typeof window.fbq, clarity: typeof window.clarity, dataLayer: typeof window.dataLayer },
       clarityCalls: window.clarity && window.clarity.q ? JSON.stringify(Array.from(window.clarity.q, (a) => Array.from(a))) : null,
+      // Which Google Analytics property and which Meta pixel this visit would have counted in (what the script asked gtag and fbq to use; the requests are blocked).
+      ids: {
+        gtagConfig: Array.isArray(window.dataLayer) ? Array.from(window.dataLayer, (a) => Array.from(a)).filter((a) => a[0] === 'config').map((a) => String(a[1])) : [],
+        fbqInit: window.fbq && window.fbq.queue ? Array.from(window.fbq.queue, (a) => Array.from(a)).filter((a) => a[0] === 'init').map((a) => String(a[1])) : [],
+      },
       text: document.body ? document.body.innerText : '',
       title: document.title || '',
       readyState: document.readyState,
       trackerEntry: performance.getEntriesByType('resource').filter((e) => /fhw-track/.test(e.name)).map((e) => `HTTP ${e.responseStatus || '?'} in ${Math.round(e.duration)} ms`).join(', ') || 'no request recorded',
-    })).catch((e) => { errors.push('could not read the page: ' + e.message); return { tracker: false, banner: false, bannerText: '', stored: null, ver: null, defined: {}, clarityCalls: null, text: '', title: '', readyState: '', trackerEntry: '' }; });
+    })).catch((e) => { errors.push('could not read the page: ' + e.message); return { tracker: false, banner: false, bannerText: '', stored: null, ver: null, defined: {}, clarityCalls: null, ids: { gtagConfig: [], fbqInit: [] }, text: '', title: '', readyState: '', trackerEntry: '' }; });
     const jar = (await context.cookies()).map((c) => c.name);
     return { path, status, ...snap, third, writes, errors, net, slowDown, attempts: 1, earlier: [], clarityCookies: jar.filter((n) => n === '_clck' || n === '_clsk') };
   } finally {
@@ -250,6 +255,14 @@ async function matrix(ctx, { states, pages, label, gentle = false }) {
       if (state === 'none') { const k = /^\/te(\/|$)/.test(p) ? 'te' : 'en'; if (!bannerTexts[k] && v.bannerText) bannerTexts[k] = v.bannerText; }
       if (seen.google !== x.google) add(x.google ? 'Google Analytics missing after OK' : 'Google request without consent', where);
       if (seen.meta !== x.meta) add(x.meta ? 'Meta pixel missing after OK' : (consented && isCondition ? 'Meta on a condition page' : 'Meta request without consent'), where);
+      // After an OK the visit must be counted in the company's own accounts: the pinned IDs (expectations.json trackerIds) and nowhere else.
+      if (consented) {
+        const ids = v.ids || { gtagConfig: [], fbqInit: [] };
+        const gaAsked = v.third.filter((t) => /googletagmanager\.com\/gtag\/js/.test(t.url)).map((t) => (/[?&]id=([^&]+)/.exec(t.url) || [])[1] || '?');
+        const gaOther = [...new Set(gaAsked.concat(ids.gtagConfig))].filter((id) => id !== expect.trackerIds.ga4);
+        if (gaOther.length || !ids.gtagConfig.length) add('Google Analytics ID wrong', `${where}: config ${ids.gtagConfig.join(',') || 'missing'}${gaOther.length ? ', used ' + gaOther.join(',') : ''}`);
+        if (x.meta && (ids.fbqInit.length !== 1 || ids.fbqInit[0] !== expect.trackerIds.metaPixel)) add('Meta pixel ID wrong', `${where}: init ${ids.fbqInit.join(',') || 'missing'}`);
+      }
       if (seen.clarity !== x.clarity) add(x.clarity ? 'Clarity missing on an allowed page' : (state === 'accepted' ? 'Clarity on a page that is not allowed' : 'Clarity without Clarity consent'), where);
       if (seen.clarity) sawClarity.add(p);
       // The script must not even define the tracker functions without consent.
@@ -294,6 +307,10 @@ async function matrix(ctx, { states, pages, label, gentle = false }) {
       rule('Google Analytics missing after OK', 'after an OK, Google Analytics loads');
       rule('Meta pixel missing after OK', 'after an OK, the Meta pixel loads (except on condition pages)');
       rule('Meta on a condition page', 'the Meta pixel never loads on a page about a health condition');
+    }
+    if (has('accepted-old') || has('accepted')) { // every mode that includes a visit that said OK (the second price mode only tries "no choice" and "OK")
+      rule('Google Analytics ID wrong', `after an OK, every visit is counted in the company's own Google Analytics property (${expect.trackerIds.ga4}) and in no other`);
+      rule('Meta pixel ID wrong', `after an OK, every visit is counted in the company's own Meta pixel (${expect.trackerIds.metaPixel}) and in no other`);
     }
     if (has('accepted')) {
       rule('Clarity missing on an allowed page', 'after an OK under the new wording, Clarity loads on the allowed offer pages');
@@ -384,6 +401,32 @@ async function disclosure(ctx, bannerTexts) {
   rep.ok(expect.payTools.every((t) => t.names.every((n) => policy.includes(n.toLowerCase()))), 'the privacy policy names the payment tool (Razorpay)');
 }
 
+// ---- the tracking IDs are the company's own -------------------------------------------------------------------------------------------
+// 18 Dec 2026: the Google Analytics and Meta pixel IDs the site had carried since before the 11 Dec audit were in none of the owner's accounts (searched in all five
+// logged-in Chrome windows), so every visit that said OK was counted in an account nobody could open. js/fhw-track.js now holds the company's own IDs, pinned in
+// expectations.json: a changed or reverted ID turns the gate red, and the retired ones must not be served by any script or page. (After an OK, the matrix above checks
+// that a visit in a real browser really uses them.) Plain requests only; on the real site this adds just the two older script files, the rest is already fetched.
+async function trackerIds(ctx, { everyPage }) {
+  const { rep, expect } = ctx;
+  const want = expect.trackerIds, retired = expect.retiredTrackerIds;
+  const tr = await ctx.page('/js/fhw-track.js');
+  if (tr.status !== 200) { rep.warn(`js/fhw-track.js could not be read (HTTP ${tr.status}), so its tracking IDs were not checked`); return; }
+  const grab = (name) => (new RegExp(`${name}:\\s*'([^']*)'`).exec(tr.text) || [])[1];
+  const got = { ga4: grab('GA4_ID'), metaPixel: grab('META_PIXEL_ID'), clarity: grab('CLARITY_ID') };
+  for (const [k, label] of [['ga4', 'Google Analytics'], ['metaPixel', 'Meta pixel'], ['clarity', 'Microsoft Clarity']]) {
+    rep.ok(got[k] === want[k], `js/fhw-track.js carries the company's own ${label} ID (${want[k]})`, `it holds ${JSON.stringify(got[k])}. If the change is on purpose, change qa/expectations.json (trackerIds) in the same commit; the new ID must belong to an account the owner can open`);
+  }
+  const files = ['/js/fhw-track.js', '/js/site.js', '/assets/site.js', '/', '/te/'];
+  if (everyPage) { if (!ctx.sitemap.length) await ctx.loadSitemap(); for (const p of ctx.sitemapPaths) if (!files.includes(p)) files.push(p); }
+  const hits = [];
+  await pool(files, 6, async (f) => {
+    const r = await ctx.page(f);
+    if (r.status !== 200) return; // a file that is not there holds no ID
+    for (const id of retired) if (r.text.includes(id)) hits.push(`${f} holds ${id}`);
+  });
+  rep.ok(hits.length === 0, `no served script or page holds a retired tracking ID (${files.length} files read; the earlier Google Analytics and Meta pixel IDs were in no account of ours)`, short(hits, 4));
+}
+
 // ---- entry points ---------------------------------------------------------------------------------------------------------------------
 function pagePaths(ctx, extra) {
   return [...new Set(ctx.sitemapPaths.concat(extra))];
@@ -396,6 +439,8 @@ async function local(ctx, { full }) {
   const states = full ? ['none', 'essential', 'accepted-old', 'accepted-stale', 'accepted'] : ['none', 'accepted'];
   const res = await matrix(ctx, { states, pages, label: full ? 'all five states, every page' : 'no choice and OK, every page' });
   if (full) {
+    rep.section("Tracking IDs: the site counts visits only in the company's own accounts");
+    await trackerIds(ctx, { everyPage: true });
     rep.section('Consent: clicking the banner');
     await clicks(ctx, [['/programme.html', 'y'], ['/programme.html', 'n'], ['/pcos.html', 'y'], ['/check-in.html', 'y'], ['/te/review.html', 'y'], ['/te/pcos.html', 'y'], ['/te/programme.html', 'n'], ['/', 'y']]);
     rep.section('Consent: the privacy policy and the banner name every tool');
@@ -426,7 +471,9 @@ async function standDownIfBlocked(ctx) {
 async function live(ctx) {
   const { rep } = ctx;
   rep.section('Consent (live): the host lets the test browser in');
-  if (await standDownIfBlocked(ctx)) return;
+  if (await standDownIfBlocked(ctx)) return; // the host's own browser-check page: one warning and nothing else (qa/checks/monitor.js holds that contract), so the ID check below waits for this answer
+  rep.section("Tracking IDs (live): the site counts visits only in the company's own accounts");
+  await trackerIds(ctx, { everyPage: false });
   if (!ctx.sitemap.length) await ctx.loadSitemap();
   const pages = pagePaths(ctx, ['/404.html', '/te/404.html', '/owner']);
   const res = await matrix(ctx, { states: ['none', 'essential'], pages, label: 'live site: no choice and "Essential only", every page', gentle: true });

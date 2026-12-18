@@ -35,6 +35,9 @@
     { "host": "connect.facebook.net", "tool": "Meta Pixel", "names": ["Meta"] },
     { "host": "clarity.ms", "tool": "Microsoft Clarity", "names": ["Microsoft Clarity"] }
   ],
+  "_trackerIds": "The company's own tracking IDs, set on 18 Dec 2026. The Google Analytics and Meta pixel IDs the site carried before were in none of the owner's accounts (all five logged-in Chrome windows were searched), so visits were counted where nobody could read them. js/fhw-track.js must hold exactly these three, a visit that said OK must use them in a real browser, and the retired IDs must not be served by any script or page. To change one, change it here and in js/fhw-track.js together (and in website-build/assets/site.js).",
+  "trackerIds": { "ga4": "G-EBB2FHVPTY", "metaPixel": "918392181930061", "clarity": "zsqpz9ap9h" },
+  "retiredTrackerIds": ["G-1SNV602017", "3728312173978097"],
   "_linkOnlyHosts": "Addresses that appear in the site scripts only as links (never loaded as a script or a picture).",
   "linkOnlyHosts": ["wa.me", "www.forherwellbeing.com", "forherwellbeing.com"],
   "_payTools": "Hosts the pay pop-up script (js/checkout.js) loads when someone presses Pay.",

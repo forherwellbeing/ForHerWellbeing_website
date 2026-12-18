@@ -9,8 +9,8 @@
    >>> IDs live here only. <<< */
 (function () {
   var CFG = {
-    META_PIXEL_ID: '3728312173978097',   // 4HerWellbeing Meta dataset (confirm in Events Manager)
-    GA4_ID: 'G-1SNV602017',              // FHW Google Analytics 4 property
+    META_PIXEL_ID: '918392181930061',    // the company's own Meta pixel (automatic advanced matching is switched off in Events Manager)
+    GA4_ID: 'G-EBB2FHVPTY',              // FHW Google Analytics 4 property (forherwellbeing.com)
     CLARITY_ID: 'zsqpz9ap9h',            // Microsoft Clarity project "For Her Wellbeing", Strict masking (14 Dec 2026)
     DEBUG: /[?&]fhw_debug=1/.test(location.search)
   };

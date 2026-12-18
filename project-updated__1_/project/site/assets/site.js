@@ -1,8 +1,8 @@
 /* For Her Wellbeing site script: config, nav, consent, Meta Pixel + GA4, conversion events, lead form, batches. */
 const FHW = {
   WHATSAPP: '919987462349',          // change here only when the new number goes live
-  META_PIXEL_ID: '3728312173978097', // confirm this is the 4HerWellbeing dataset
-  GA4_ID: 'G-1SNV602017',
+  META_PIXEL_ID: '918392181930061',  // the company's own Meta pixel
+  GA4_ID: 'G-EBB2FHVPTY',
   CAPI_ENDPOINT: '',                 // set to '/api/meta-event' once the Vercel function from tracking-install.md is deployed
   FORM_ENDPOINT: '',                 // optional: Formspree or /api/lead URL. Empty = enquiries go by WhatsApp only.
   DEBUG: /[?&]fhw_debug=1/.test(location.search)
