@@ -113,6 +113,8 @@ async function localSuite(args) {
         leads: () => (i === 0 ? require('./checks/leads')(ctx) : null),
         // Forms, windows and hostile input (phone rule, a huge email value, check-in and "Ask us" when things go wrong, keyboard focus): does not depend on prices, once per run.
         forms: () => (i === 0 ? require('./checks/forms')(ctx) : null),
+        // The email allowance guard (18 Dec 2026): alert emails pause before the day's free allowance is gone, payments never do, and Resend's own refusals are believed. Its own servers; does not depend on prices: once per run.
+        emailguard: () => (i === 0 ? require('./checks/emailguard')(ctx) : null),
         consent: () => require('./checks/consent').local(ctx, { full: i === 0 }),
       };
       for (const [name, fn] of Object.entries(checks)) await run(rep, name, fn, args.only);

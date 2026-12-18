@@ -362,6 +362,11 @@ table.funnel tr.tot td{font-weight:700;color:var(--plum)}
     else if (!h.emailFromSet) items.push(['bad', 'Emails are still on the test sender.', 'Customers do not get their receipts. Set RESEND_FROM to an address on your own domain.']);
     if (!h.dataOutsideApp) items.push(['bad', 'Saved leads and orders sit inside the app folder.', 'Every site update wipes them. Set DATA_DIR to a folder outside the app. The morning summary stays off until then.']);
     if (h.emailFailures24h) items.push(['bad', h.emailFailures24h + (h.emailFailures24h === 1 ? ' email' : ' emails') + ' failed in the last day.', 'Tap "Send me a test email" below to see the reason.']);
+    var ea = data.emailAllowance || {};
+    if (h.emailAlertsPaused) items.push(['warn', 'Alert emails are paused to keep the rest of the email allowance for payments.',
+      (ea.blockedBy ? 'Resend says the ' + (ea.blockedBy === 'monthly' ? "month's" : "day's") + ' allowance is used up. ' : ea.on ? ea.sent + ' of ' + ea.limit + ' emails have gone today. ' : '') +
+      'Nothing is lost: new women are in the lists below, and receipts and payment alerts still go out. ' + (ea.blockedBy === 'monthly' ? '' : 'The allowance comes back at 5:30 am India time. ') +
+      'To lift the limit, upgrade the Resend plan, then set EMAIL_DAILY_LIMIT=0 in the hosting settings.']);
     var lost = (data.paid || []).filter(function (p) { return p.receipt === false && !p.done; });
     if (lost.length) items.push(['bad', lost.length + (lost.length === 1 ? ' paid customer' : ' paid customers') + ' did not get the receipt email.', 'Marked in the Paid list. Please message ' + (lost.length === 1 ? 'her' : 'them') + ' on WhatsApp.']);
     var why = function (k) { return ((data.keyWhy || {})[k] || '').trim(); };
@@ -610,6 +615,9 @@ table.funnel tr.tot td{font-weight:700;color:var(--plum)}
         h.emailKeyAccepted === false ? kw('email') + ' No receipt or alert can go out until the key is put right.' : h.emailKeyAccepted === null ? 'Not checked yet, or Resend did not answer. ' + kw('email') : ''],
       [h.webhook ? 'y' : 'n', "Razorpay's safety-net call (webhook)", h.webhook ? '' : 'Add RAZORPAY_WEBHOOK_SECRET and the webhook address in Razorpay.'],
       [h.email ? 'y' : 'n', 'Email sending', h.email ? '' : 'Add RESEND_API_KEY.'],
+      [(data.emailAllowance || {}).on ? 'y' : 'i',
+        (data.emailAllowance || {}).on ? 'The last ' + data.emailAllowance.reserve + ' of ' + data.emailAllowance.limit + ' emails a day are kept for payments' : 'No daily email limit is set in the site (EMAIL_DAILY_LIMIT=0)',
+        (data.emailAllowance || {}).on ? data.emailAllowance.sent + ' sent so far today' + (data.emailAllowance.held ? ', ' + data.emailAllowance.held + ' alert ' + (data.emailAllowance.held === 1 ? 'email' : 'emails') + ' held back' : '') + '. The day ends at 5:30 am India time. The free Resend plan allows 100 a day; after an upgrade set EMAIL_DAILY_LIMIT=0.' : 'Right for a paid Resend plan. On the free plan (100 a day) remove EMAIL_DAILY_LIMIT so the last emails stay for payments.'],
       [h.emailFromSet ? 'y' : 'n', 'Emails come from your own address', h.emailFromSet ? '' : 'Set RESEND_FROM (verify your domain in Resend first).'],
       [h.notify ? 'y' : 'n', 'Alerts reach you by email', h.notify ? '' : 'Set NOTIFY_EMAIL.'],
       [h.dataOutsideApp ? 'y' : 'n', 'Customer data is kept safe from updates', h.dataOutsideApp ? '' : 'Set DATA_DIR to a folder outside the app.'],

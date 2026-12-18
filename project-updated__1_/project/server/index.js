@@ -5,6 +5,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const zoho = require('./zoho');
 const leads = require('./leads'); // where each woman came from, reply times, the funnel (pure logic, see leads.js)
+const emailguard = require('./emailguard'); // keeps the last of the day's free email allowance for payments (pure logic, see emailguard.js)
 
 const app = express();
 
@@ -153,11 +154,29 @@ if (!RESEND_API_KEY) {
   );
 }
 
-async function sendEmail({ to, subject, text, replyTo }) {
+// The email allowance guard (18 Dec 2026, see emailguard.js): Resend's free plan allows 100 emails a day, and the last 30 are kept for payments.
+// Priority "payment" (receipts, "payment received", the morning summary, the owner's test email) is never held back. Every other email is held
+// back, not sent, once the day's count reaches 70; { sent: false, held: true } tells the caller, who has saved the woman's details before sending.
+// retry: true says the caller will try this email again later (it is then not counted as dropped). EMAIL_DAILY_LIMIT=0 switches the guard off (paid plan).
+const EMAIL_GUARD_FILE = path.join(DATA_DIR, 'emailguard.json');
+const emailGuard = emailguard.create({
+  limit: emailguard.limitFrom(process.env.EMAIL_DAILY_LIMIT),
+  reserve: emailguard.reserveFrom(process.env.EMAIL_RESERVED_FOR_PAYMENTS),
+  load: () => readJson(EMAIL_GUARD_FILE, null),
+  save: (s) => { try { writeJson(EMAIL_GUARD_FILE, s); } catch (e) { console.warn('[mailer] Could not save the email count:', e.message); } },
+});
+
+async function sendEmail({ to, subject, text, replyTo, priority, retry }) {
   if (!RESEND_API_KEY) return { sent: false, reason: 'RESEND_API_KEY not configured' };
   // The owner's own alerts need no reply address; everything that goes to a customer does.
   if (!replyTo && to && to !== process.env.NOTIFY_EMAIL) replyTo = REPLY_TO;
 
+  const slot = emailGuard.take(priority === 'payment', Boolean(retry));
+  if (!slot) {
+    guardNotice();
+    return { sent: false, held: true, reason: "held back: the day's email allowance is nearly used (the rest is kept for payments)" };
+  }
+  let outcome = { ok: false };
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -176,14 +195,43 @@ async function sendEmail({ to, subject, text, replyTo }) {
 
     if (!res.ok) {
       const errBody = await res.text();
+      if (res.status === 429) outcome = { ok: false, quota: emailguard.quotaKind(errBody) }; // Resend says the day's or the month's allowance is used up
       mailFailed();
       return { sent: false, reason: `${res.status} ${errBody}` };
     }
+    outcome = { ok: true };
     return { sent: true };
   } catch (err) {
     mailFailed();
     return { sent: false, reason: RESEND_API_KEY ? String(err.message).split(RESEND_API_KEY).join('[key]') : err.message }; // a header error quotes the whole key
+  } finally {
+    emailGuard.done(slot, outcome);
   }
+}
+
+// The first time in a day that an email is held back or left waiting, the owner gets ONE email about it (priority "payment", so it always goes),
+// so nobody wonders why the alerts stopped. The women's details are never lost: they are saved first and show on the owner page.
+function guardNotice() {
+  if (!emailGuard.noticeDue() || !process.env.NOTIFY_EMAIL) return;
+  sendEmail({ to: process.env.NOTIFY_EMAIL, priority: 'payment', ...allowanceNotice(emailGuard.state()) }).catch(() => {});
+}
+function allowanceNotice(g) {
+  const refused = g.blockedBy;
+  return {
+    subject: 'FHW: alert emails are paused to keep the email allowance for payments',
+    text: [
+      refused
+        ? `Resend has told the site that the ${refused === 'monthly' ? "month's" : "day's"} email allowance is used up. Until it is back, alert emails (new questions, check-ins, started bookings, waiting for a reply) are paused. Receipts and payment alerts are still tried.`
+        : `The free email plan allows ${g.limit} emails a day, and the site has sent ${g.sent} so far (the day ends at 5:30 am India time). The last ${g.reserve} are kept for receipts and payment alerts, so alert emails (new questions, check-ins, started bookings, waiting for a reply) are paused until then.`,
+      '',
+      "Nothing is lost. Every woman's details are saved first. See them on the owner page, and in the morning summary:",
+      `${SITE_URL}/owner`,
+      '',
+      'Payments, receipts and this notice still go out.',
+      '',
+      'To lift the limit: upgrade the Resend plan, then set EMAIL_DAILY_LIMIT=0 in the hosting settings and redeploy.',
+    ].join('\n'),
+  };
 }
 
 async function sendNotificationEmail(inquiry) {
@@ -1068,6 +1116,7 @@ async function markOrderPaid(orderId, paymentId, paidAmount) {
   const [ownerMail, customerMail] = await Promise.all([
     process.env.NOTIFY_EMAIL
       ? sendEmail({
+          priority: 'payment', // never held back by the email allowance guard
           to: process.env.NOTIFY_EMAIL,
           subject: `Payment received: ${order.planName} (${amountText}) from ${order.name}`,
           replyTo: order.email,
@@ -1087,7 +1136,7 @@ async function markOrderPaid(orderId, paymentId, paidAmount) {
           ].join('\n'),
         })
       : { sent: false, reason: 'NOTIFY_EMAIL not configured' },
-    sendEmail(receiptEmail(order, paymentId, amountText)),
+    sendEmail({ ...receiptEmail(order, paymentId, amountText), priority: 'payment' }), // the receipt is never held back by the email allowance guard
   ]);
   if (!ownerMail.sent) console.warn('[payments] Owner payment email not sent:', ownerMail.reason);
   if (!customerMail.sent) console.warn('[payments] Customer receipt not sent:', customerMail.reason);
@@ -1149,9 +1198,12 @@ function followUpLink(o) {
 async function alertAbandoned() {
   if (!ABANDON_ON || !process.env.NOTIFY_EMAIL) return;
   const rows = abandonedCheckouts(DAY_MS).filter((o) => !o.alertedAt && (o.alertTries || 0) < 3);
+  // The day's email allowance is nearly used (see the guard above): these alerts wait for it to come back. No try is used up, nothing is lost.
+  if (rows.length && emailGuard.wait()) { guardNotice(); return; }
   for (const o of rows) {
     const mins = Math.round((Date.now() - Date.parse(o.createdAt)) / 60000);
     const mail = await sendEmail({
+      retry: true,
       to: process.env.NOTIFY_EMAIL,
       replyTo: o.email,
       subject: `Started booking, did not pay: ${o.name} (${o.planName})`,
@@ -1171,6 +1223,7 @@ async function alertAbandoned() {
         'Ask whether she had a question or a payment problem. No pressure.',
       ].join('\n'),
     });
+    if (mail.held) break; // held back while this list was going out: the rest wait for the next run, and no try is used up
     const all = readOrders(); // re-read: a payment may have landed while the email was going out
     for (const x of all) {
       if (x.phone !== o.phone || x.planId !== o.planId || x.status !== 'created') continue;
@@ -1183,7 +1236,7 @@ async function alertAbandoned() {
     if (!mail.sent) console.warn('[abandoned] Owner alert not sent:', mail.reason);
   }
 }
-setInterval(() => alertAbandoned().catch((e) => console.warn('[abandoned] Check failed:', e.message)), 5 * 60 * 1000).unref();
+setInterval(() => alertAbandoned().catch((e) => console.warn('[abandoned] Check failed:', e.message)), (Number(process.env.ABANDON_TICK_SEC) > 0 ? Number(process.env.ABANDON_TICK_SEC) : 5 * 60) * 1000).unref(); // ABANDON_TICK_SEC only speeds up the local test
 // --- Timed emails to customers (OFF until AUTO_EMAILS=on) -------------------------------------------
 // Four short notes, each sent once, each written to help first and never to push:
 //   unfinished : 3 hours after a booking she did not finish (the owner gets her own alert at 30 minutes; skipped if the team already ticked her Done)
@@ -1272,12 +1325,14 @@ async function runTimedEmailsOnce() {
   const askedNow = new Set(); // one review request per woman per run, even if two of her orders are due
   for (const [kind, o] of due) {
     if (!AUTO_KINDS.includes(kind)) continue;
+    if (emailGuard.wait()) { guardNotice(); break; } // the day's email allowance is nearly used: the notes wait for it, none is dropped
     if (kind === 'review3') {
       const keys = [o.phone && 'p:' + o.phone, o.email && 'e:' + String(o.email).toLowerCase()].filter(Boolean);
       if (keys.some((k) => askedNow.has(k))) continue;
       keys.forEach((k) => askedNow.add(k));
     }
-    const mail = await sendEmail({ to: o.email, replyTo: process.env.NOTIFY_EMAIL, ...careEmail(kind, o) });
+    const mail = await sendEmail({ to: o.email, replyTo: process.env.NOTIFY_EMAIL, retry: true, ...careEmail(kind, o) });
+    if (mail.held) break; // held back while the list was going out: it is tried again at the next run
     if (!mail.sent) { console.warn('[auto-email]', kind, mail.reason); continue; }
     const all = readOrders();
     const x = all.find((y) => y.id === o.id);
@@ -1449,6 +1504,7 @@ app.post('/api/razorpay/webhook', async (req, res) => {
         // Money arrived but the order is not in our file (data folder replaced, or an amount mismatch): tell the owner.
         if (!marked && process.env.NOTIFY_EMAIL) {
           await sendEmail({
+            priority: 'payment',
             to: process.env.NOTIFY_EMAIL,
             subject: `CHECK: payment ${payment.id} could not be matched to a website order`,
             text: [`Razorpay order: ${payment.order_id}`, `Payment: ${payment.id}`, `Amount: ${formatINR(payment.amount)}`, `Email: ${payment.email || '-'}`, `Phone: ${payment.contact || '-'}`,
@@ -1549,10 +1605,12 @@ async function keysReady() { await refreshKeys(); }
 
 // Deploy check: shows what is switched on, never any secret values.
 function healthNow() {
+  const guard = emailGuard.state(); // only two yes/no answers are public: the counts are for the owner page and the morning summary
   return {
     ok: true, payments: paymentsEnabled, webhook: Boolean(RAZORPAY_WEBHOOK_SECRET), email: Boolean(RESEND_API_KEY),
     emailFromSet: RESEND_FROM !== 'onboarding@resend.dev', notify: Boolean(process.env.NOTIFY_EMAIL), dataOutsideApp: !DATA_INSIDE_APP,
     emailOtp: REQUIRE_EMAIL_OTP, unfinishedAlert: ABANDON_ON, timedEmails: AUTO_EMAILS, timedKinds: AUTO_EMAILS ? AUTO_KINDS : [], staleAlert: STALE_ON, heardQuestion: HEARD_ON, reviewLink: Boolean(REVIEW_URL), wavesfloHook: Boolean(WAVESFLO_SECRET), hooks: HOOKS.length, scheduleGuard: true, pricing: afterRise() ? 'founding' : 'year-end', pages2027: fs.existsSync(SITE_2027_DIR), crm: Boolean(zoho.enabled),
+    emailGuard: guard.on, emailAlertsPaused: guard.alertsPaused, // the allowance guard is on; alert emails are paused right now to keep the rest for payments
     emailFailures24h: mailFails.filter((t) => Date.now() - t < 24 * 60 * 60 * 1000).length, dailySummary: SUMMARY_ON && Boolean(process.env.NOTIFY_EMAIL) && !DATA_INSIDE_APP, ownerKey: Boolean(process.env.ADMIN_KEY), preview: Boolean(process.env.RENDER),
     // Do the providers accept the keys (see the key check above)? razorpayMode comes from the public Key ID, which every checkout page already shows.
     razorpayMode: /^rzp_live_/.test(RAZORPAY_KEY_ID || '') ? 'live' : /^rzp_test_/.test(RAZORPAY_KEY_ID || '') ? 'test' : null,
@@ -1624,6 +1682,7 @@ function ownerSummary() {
     targets: { replyMin: TARGETS.reply, unfinishedMin: TARGETS.unfinished, paidMin: TARGETS.paid, bookMin: TARGETS.book, promiseMin: TARGETS.breach, adsReplyMin: TARGETS.adsReply, adsPromiseMin: TARGETS.adsBreach, hours: `${WORK.start}-${WORK.end}`, days: WORK.days },
     channels: leads.CHANNELS,
     health: healthNow(),
+    emailAllowance: emailGuard.state(), // owner only: how much of the day's email allowance is used (the public health page shows just two yes/no answers)
     settings: readSettings(),
     showing: upcoming(),
     ownerKeyShort: String(process.env.ADMIN_KEY || '').length < 16,
@@ -1637,6 +1696,7 @@ function summaryEmail(sum) {
   const open = sum.unfinished.filter((x) => !x.done);
   const noReceipt = sum.paid.filter((x) => x.receipt === false);
   const h = sum.health;
+  const ea = sum.emailAllowance || {}; // yesterday's emails against the day's allowance (Resend's day ends at 05:30 India time)
   return {
     subject: `FHW yesterday: ${y.paid} paid, ${y.questions} questions, ${open.length} to follow up`,
     text: [
@@ -1655,6 +1715,7 @@ function summaryEmail(sum) {
       ...(noReceipt.length ? ['', 'CHECK: the receipt email did not go to these customers. Please message them:', ...lines(noReceipt)] : []),
       ...((sum.progress || []).filter((c) => c.consultAt && !c.served).length ? ['', 'Consults with a time (reminder messages are ready on the owner page):', ...sum.progress.filter((c) => c.consultAt && !c.served).slice(0, 8).map((c) => `- ${when(c.consultAt)}: ${c.name} (${c.what})${c.needsClose ? ' - done? tap Consult held or No-show' : ''}`)] : []),
       ...(((sum.funnel || {}).d7 || { rows: [] }).rows.filter((r) => r.fresh).length ? ['', 'Where new women came from, last 7 days: ' + sum.funnel.d7.rows.filter((r) => r.fresh).map((r) => `${r.label} ${r.fresh}`).join(', ') + '.'] : []),
+      ...(ea.on && ea.prev && (ea.prev.held > 0 || ea.prev.sent >= 0.7 * ea.limit) ? ['', `Emails yesterday: ${ea.prev.sent} of the ${ea.limit} the free plan allows.${ea.prev.held ? ` ${ea.prev.held} alert ${ea.prev.held === 1 ? 'email was' : 'emails were'} held back to keep the last ${ea.reserve} for payments. Those women are in the lists above and on the owner page.` : ''}`] : []),
       '',
       `Everything in one place: ${SITE_URL}/owner`,
       `Site check: payments ${h.payments ? 'on' : 'OFF'}, email ${h.email && h.emailFromSet ? 'on' : 'NEEDS SETTING UP'}, CRM ${h.crm ? 'on' : 'off'}${h.emailFailures24h ? `, ${h.emailFailures24h} emails failed in the last day` : ''}${h.razorpayAccepted === false ? '. WARNING: Razorpay is refusing the site\'s keys, so nobody can pay online' : ''}${h.razorpayMode === 'test' ? '. Razorpay is in TEST mode, so real payments will not work' : ''}.`,
@@ -1671,7 +1732,7 @@ async function dailySummary() {
   if (readJson(STATE_FILE, {}).lastSummary === today) return;
   writeJson(STATE_FILE, { ...readJson(STATE_FILE, {}), lastSummary: today }); // claim first, so two server processes cannot both send
   await keysReady(); // so the "Razorpay is refusing the keys" line is never left out because the last check was old
-  const mail = await sendEmail({ to: process.env.NOTIFY_EMAIL, ...summaryEmail(ownerSummary()) });
+  const mail = await sendEmail({ to: process.env.NOTIFY_EMAIL, priority: 'payment', ...summaryEmail(ownerSummary()) }); // one a day, and it says what was held back: never held back itself
   if (!mail.sent) { const st = readJson(STATE_FILE, {}); if (st.lastSummary === today) { delete st.lastSummary; writeJson(STATE_FILE, st); } }
 }
 setInterval(() => dailySummary().catch((e) => console.warn('[summary] failed:', e.message)), 10 * 60 * 1000).unref();
@@ -1707,7 +1768,7 @@ app.post('/api/admin/test-email', async (req, res) => {
   if (!isAdmin(req)) return res.status(404).send('Not found');
   const to = process.env.NOTIFY_EMAIL;
   if (!to) return res.json({ ok: false, reason: 'NOTIFY_EMAIL is not set on the server, so there is no address to send to.' });
-  const mail = await sendEmail({ to, subject: 'FHW website: test email', text: ['This is a test from the owner page.', '', 'If you are reading it, the website can send email.', `Sender: ${RESEND_FROM}`, `Time: ${new Date().toISOString()}`].join('\n') });
+  const mail = await sendEmail({ to, priority: 'payment', subject: 'FHW website: test email', text: ['This is a test from the owner page.', '', 'If you are reading it, the website can send email.', `Sender: ${RESEND_FROM}`, `Time: ${new Date().toISOString()}`].join('\n') });
   return res.json({ ok: Boolean(mail.sent), to: to.replace(/^(.).*(@.*)$/, '$1***$2'), sender: RESEND_FROM, reason: mail.sent ? '' : String(mail.reason || '').slice(0, 300) });
 });
 // How one order stands (the Rs 1 test on the owner page watches this).
@@ -1868,10 +1929,12 @@ async function alertStaleOnce() {
   const first = fresh.filter((w) => !(told[w.id] && told[w.id].l1));
   const again = fresh.filter((w) => w.pastPromise && !(told[w.id] && told[w.id].l2));
   if (!first.length && !again.length) return;
+  if (emailGuard.wait()) { guardNotice(); return; } // the day's email allowance is nearly used: this alert waits for it, and is sent when it is back
   const line = (w) => [`- ${w.name || 'No name'}: ${w.label}${w.what ? ' (' + w.what + ')' : ''}`, `  Came from: ${w.source}`, `  Waiting ${fmtWork(w.waitedWorkMin)} of working time, target ${fmtWork(w.targetMin)}`, ...(w.wa ? ['  ' + w.wa] : [])].join('\n');
   const n = new Set([...first, ...again].map((w) => w.id)).size;
   const hrs = `${WORK.start}-${WORK.end}`;
   const mail = await sendEmail({
+    retry: true,
     to: process.env.NOTIFY_EMAIL,
     subject: `Waiting for a reply: ${n} ${n === 1 ? 'woman' : 'women'}${again.length ? ' (some past our promise)' : ''}`,
     text: [
@@ -1886,6 +1949,7 @@ async function alertStaleOnce() {
       'Kind and short is enough. Help first; the sale can wait.',
     ].join('\n'),
   });
+  if (mail.held) return; // held back at the last moment: nothing is marked as told, so the next run sends it
   if (!mail.sent) { console.warn('[stale] Owner alert not sent:', mail.reason); return; }
   const st = readJson(STATE_FILE, {}), mark = st.stale || {}, stamp = new Date().toISOString();
   for (const w of first) mark[w.id] = { ...(mark[w.id] || {}), l1: stamp };

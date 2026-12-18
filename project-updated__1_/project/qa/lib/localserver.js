@@ -25,11 +25,13 @@ function freePort() {
 // env: extra settings for this one server (the lead-to-client test uses fast timers); the pricing mode and the test keys cannot be overridden.
 // secrets: made-up test keys to use instead of fresh random ones (the lead-to-client test runs four sites that must accept the same keys).
 // name: what the copy of the server log is called in the results folder (default: the pricing mode).
-async function start({ projectDir, pricing, resultsDir, env: extraEnv, secrets: given, name }) {
+// seed: a function given the data folder BEFORE the server starts, to put files there (the email allowance test starts a server that already "remembers" a day's count).
+async function start({ projectDir, pricing, resultsDir, env: extraEnv, secrets: given, name, seed }) {
   const port = await freePort();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fhw-qa-server-'));
   const dataDir = path.join(tmp, 'data');
   fs.mkdirSync(dataDir);
+  if (typeof seed === 'function') seed(dataDir);
   const secrets = given || { adminKey: rand(16), rzpSecret: rand(12), webhookSecret: rand(12), crmKey: 'crm-test-key' };
   const logFile = path.join(tmp, 'server.log');
   const blockedLog = path.join(tmp, 'blocked.log');

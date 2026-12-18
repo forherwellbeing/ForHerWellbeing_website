@@ -35,6 +35,14 @@ globalThis.fetch = async (url, opt = {}) => {
       if (flag('resend403')) return new Response('error code: 1010', { status: 403, headers: { 'Content-Type': 'text/plain' } });
       return new Response('{"statusCode":422,"name":"missing_required_field","message":"Missing `from` field."}', { status: 422, headers: JSON_HEADERS });
     }
+    // The email allowance (18 Dec 2026): flag files make Resend answer a real send with a 429 and its own error names. .quota-daily = daily_quota_exceeded,
+    // .quota-monthly = monthly_quota_exceeded, .rate-limit = rate_limit_exceeded (too many a second: NOT an allowance). Every refused try is written to
+    // MOCK_MAIL_LOG.refused and never to the mail log, so a test can tell "sent" from "tried and refused".
+    for (const [f, name, text] of [['quota-daily', 'daily_quota_exceeded', 'You have exceeded your daily email sending quota.'], ['quota-monthly', 'monthly_quota_exceeded', 'You have exceeded your monthly email sending quota.'], ['rate-limit', 'rate_limit_exceeded', 'Too many requests. Please limit the number of requests per second.']]) {
+      if (!flag(f)) continue;
+      try { fs.appendFileSync(process.env.MOCK_MAIL_LOG + '.refused', JSON.stringify({ to: body.to, subject: body.subject, why: name }) + '\n'); } catch (e) { /* counting only */ }
+      return new Response(JSON.stringify({ statusCode: 429, name, message: text }), { status: 429, headers: JSON_HEADERS });
+    }
     fs.appendFileSync(process.env.MOCK_MAIL_LOG, JSON.stringify({ to: body.to, from: body.from, subject: body.subject, reply_to: body.reply_to, text: body.text }) + '\n');
     if (fs.existsSync(process.env.MOCK_MAIL_LOG + '.fail')) return new Response('{"message":"You can only send testing emails to your own email address"}', { status: 403 });
     return new Response('{"id":"mail_1"}', { status: 200 });

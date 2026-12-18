@@ -24,6 +24,8 @@ module.exports = async function health(ctx) {
   if (ctx.kind === 'live' && Math.abs(Date.now() - rise) < HALF_HOUR) rep.warn('within 30 minutes of the price rise: the pricing mode is not compared now');
   else rep.ok(h.pricing === ctx.pricing, `pricing mode is "${ctx.pricing}" now`, `the server says "${h.pricing}"`);
 
+  // The email allowance guard (18 Dec 2026): alert emails are paused for the rest of the day to keep the free plan's last emails for payments. Not a fault, but the owner should know.
+  if (h.emailAlertsPaused === true) rep.warn('alert emails are paused right now to keep the rest of the day\'s email allowance for payments (receipts and payment alerts still go out; the owner page has the numbers)');
   if (h.emailFailures24h > 0) rep.warn(`${h.emailFailures24h} email(s) failed to send in the last 24 hours (see the owner page: a customer may be missing a receipt)`);
 
   // Do Razorpay and Resend ACCEPT the keys? (14 Dec 2026: both keys were set and both were refused for days; "set" was all the old check saw.)
