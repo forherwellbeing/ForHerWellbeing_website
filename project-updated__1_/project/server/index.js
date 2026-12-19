@@ -991,7 +991,7 @@ const PLANS = {
     amount: 99,
     summary: '60-minute live online masterclass with Dr Raga Deepthi (in English)',
     note: 'We send the Google Meet link and reminders on WhatsApp.',
-    assure: 'Full refund if you ask before the class starts.',
+    assure: 'Refunds are not possible. If the date does not suit you, tell us before the class and we will move your seat to another class.',
   },
   'root-plate-review': {
     name: 'Root Plate Review',
@@ -1046,7 +1046,7 @@ const PLANS_TE = {
     "note": "Payment తర్వాత మీ batch start date WhatsApp లో confirm చేస్తాం."
   }
 };
-Object.assign(PLANS_TE.masterclass, { assure: 'Class start అయ్యే ముందు అడిగితే full refund.' });
+Object.assign(PLANS_TE.masterclass, { assure: 'Refund ఇవ్వడం కుదరదు. Date మీకు suit కాకపోతే, class కి ముందే మాకు చెప్పండి. మీ seat ని ఇంకో class కి మారుస్తాం.' });
 Object.assign(PLANS_TE['root-plate-review'], { assure: 'మీ photos, reports పంపే ముందు అడిగితే full refund.' });
 Object.assign(PLANS_TE.consult, { assure: 'కనీసం 24 గంటల ముందు cancel చేస్తే full refund లేదా కొత్త time.' });
 Object.assign(PLANS_TE['root-cause-90'], { assure: 'Assessment call ముందు cancel చేస్తే full refund.' });
@@ -1072,9 +1072,9 @@ const NEXT = {
       wa: 'Hi, నేను 45 నిమిషాల consult కి pay చేశాను. Payment ID: {pid}. నాకు suit అయ్యే times:', btn: 'WhatsApp లో time fix చేయండి' },
   },
   masterclass: {
-    en: { steps: ['We send the Google Meet link and reminders on WhatsApp. Please save this number so they reach you.', 'Send us one question you would like Dr Deepthi to answer. The button below opens the chat with your message ready.', 'If the date does not suit you, ask for a full refund before the class starts.'],
+    en: { steps: ['We send the Google Meet link and reminders on WhatsApp. Please save this number so they reach you.', 'Send us one question you would like Dr Deepthi to answer. The button below opens the chat with your message ready.', 'Refunds are not possible. If the date does not suit you, tell us before the class and we will move your seat to another class.'],
       wa: 'Hi, I have paid for the PCOS masterclass. Payment ID: {pid}. My question for Dr Deepthi:', btn: 'Send my question on WhatsApp' },
-    te: { steps: ['Google Meet link, reminders WhatsApp లో పంపిస్తాం. ఈ number save చేసుకోండి, అప్పుడే reminders మీకు వస్తాయి.', 'డాక్టర్ దీప్తిని మీరు అడగాలనుకునే ఒక ప్రశ్న పంపండి. కింద button నొక్కితే message ready గా ఉన్న chat open అవుతుంది.', 'Date మీకు suit కాకపోతే, class start అయ్యే ముందు అడిగితే full refund ఇస్తాం.'],
+    te: { steps: ['Google Meet link, reminders WhatsApp లో పంపిస్తాం. ఈ number save చేసుకోండి, అప్పుడే reminders మీకు వస్తాయి.', 'డాక్టర్ దీప్తిని మీరు అడగాలనుకునే ఒక ప్రశ్న పంపండి. కింద button నొక్కితే message ready గా ఉన్న chat open అవుతుంది.', 'Refund ఇవ్వడం కుదరదు. Date మీకు suit కాకపోతే, class కి ముందే మాకు చెప్పండి. మీ seat ని ఇంకో class కి మారుస్తాం.'],
       wa: 'Hi, నేను PCOS masterclass కి pay చేశాను. Payment ID: {pid}. డాక్టర్ దీప్తికి నా ప్రశ్న:', btn: 'WhatsApp లో ప్రశ్న పంపండి' },
   },
   'root-cause-90': {
