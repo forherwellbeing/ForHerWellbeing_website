@@ -989,8 +989,8 @@ const PLANS = {
   masterclass: {
     name: 'Live PCOS masterclass',
     amount: 99,
-    summary: '60-minute live online masterclass with Dr Raga Deepthi (English or Telugu batch)',
-    note: 'We send the Zoom link and reminders on WhatsApp. Tell us your language after paying.',
+    summary: '60-minute live online masterclass with Dr Raga Deepthi (in English)',
+    note: 'We send the Google Meet link and reminders on WhatsApp.',
     assure: 'Full refund if you ask before the class starts.',
   },
   'root-plate-review': {
@@ -1027,8 +1027,8 @@ const OWNER_TEST_PLAN = { name: 'Owner test payment', amount: 1 }; // never list
 const PLANS_TE = {
   "masterclass": {
     "name": "Live PCOS masterclass",
-    "summary": "డాక్టర్ రాగ దీప్తితో 60 నిమిషాల live online masterclass (English లేదా తెలుగు batch)",
-    "note": "Zoom link, reminders WhatsApp లో పంపిస్తాం. Pay చేసిన తర్వాత మీ భాష చెప్పండి."
+    "summary": "డాక్టర్ రాగ దీప్తితో 60 నిమిషాల live online masterclass (English లో)",
+    "note": "Google Meet link, reminders WhatsApp లో పంపిస్తాం."
   },
   "root-plate-review": {
     "name": "Root Plate Review",
@@ -1072,10 +1072,10 @@ const NEXT = {
       wa: 'Hi, నేను 45 నిమిషాల consult కి pay చేశాను. Payment ID: {pid}. నాకు suit అయ్యే times:', btn: 'WhatsApp లో time fix చేయండి' },
   },
   masterclass: {
-    en: { steps: ['Tell us on WhatsApp whether you want the English or the Telugu batch.', 'We send the date, the Zoom link and reminders on WhatsApp.', 'If the date does not suit you, ask for a full refund before the class starts.'],
-      wa: 'Hi, I have paid for the PCOS masterclass. Payment ID: {pid}. My language:', btn: 'Tell us my language on WhatsApp' },
-    te: { steps: ['English batch కావాలా, తెలుగు batch కావాలా WhatsApp లో చెప్పండి.', 'Date, Zoom link, reminders WhatsApp లో పంపిస్తాం.', 'Date మీకు suit కాకపోతే, class start అయ్యే ముందు అడిగితే full refund ఇస్తాం.'],
-      wa: 'Hi, నేను PCOS masterclass కి pay చేశాను. Payment ID: {pid}. నా భాష:', btn: 'WhatsApp లో భాష చెప్పండి' },
+    en: { steps: ['We send the Google Meet link and reminders on WhatsApp. Please save this number so they reach you.', 'Send us one question you would like Dr Deepthi to answer. The button below opens the chat with your message ready.', 'If the date does not suit you, ask for a full refund before the class starts.'],
+      wa: 'Hi, I have paid for the PCOS masterclass. Payment ID: {pid}. My question for Dr Deepthi:', btn: 'Send my question on WhatsApp' },
+    te: { steps: ['Google Meet link, reminders WhatsApp లో పంపిస్తాం. ఈ number save చేసుకోండి, అప్పుడే reminders మీకు వస్తాయి.', 'డాక్టర్ దీప్తిని మీరు అడగాలనుకునే ఒక ప్రశ్న పంపండి. కింద button నొక్కితే message ready గా ఉన్న chat open అవుతుంది.', 'Date మీకు suit కాకపోతే, class start అయ్యే ముందు అడిగితే full refund ఇస్తాం.'],
+      wa: 'Hi, నేను PCOS masterclass కి pay చేశాను. Payment ID: {pid}. డాక్టర్ దీప్తికి నా ప్రశ్న:', btn: 'WhatsApp లో ప్రశ్న పంపండి' },
   },
   'root-cause-90': {
     en: { steps: ['Message us on WhatsApp to confirm your start date and book your 45-minute assessment.', 'Keep your recent reports ready. We ask for them before the assessment.', 'You can cancel for a full refund any time before the assessment call.'],
